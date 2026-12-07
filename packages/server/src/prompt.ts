@@ -80,7 +80,7 @@ ${MEDIA.map((m) => `- ${m}: ${MEDIUM_PARAMS[m].description}.`).join("\n")}
 - Overriding is for contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
 - Bristle streaks follow the path, so the stroke direction shows: follow the form (horizontal for water, curving along a hill, radiating for grass and foliage).
 - A long stroke with low \`load\` breaks up at its end; for flat, even areas keep \`load\` high or use shorter strokes. Opaque strokes (opacity 1) with full load still cover what is beneath.
-- Watercolor is a transparent glaze: it only darkens what is under it, even at opacity 1, so overlapping washes get darker and it cannot cover or fix earlier paint. Paint light to dark. For light details on top of darker paint (a lit window, highlights, foam, stars) set \`medium\` to \`oil\` or \`digital\` on those strokes (opaque, like gouache); only near-white watercolor still covers a little.`);
+- Watercolor is a transparent glaze: it only darkens what is under it, even at opacity 1, so overlapping washes get darker and it cannot cover or fix earlier paint. Paint light to dark. For light details on top of darker paint (a lit window, highlights, foam, stars) set \`medium\` to \`oil\` or \`digital\` on those strokes (opaque, like gouache) and paint them after the washes around them; only near-white watercolor still covers a little.`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid

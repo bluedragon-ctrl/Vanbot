@@ -146,6 +146,7 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 ### Phase 2: watercolor and paper
 - [x] `blend: multiply` compositing, edge darkening, granulation, irregular spread. *Also: soft watercolor edges are firmed up (`wetEdge`) so a wash keeps a visible boundary; near-white watercolor partly covers (Chinese white); prompt: watercolor is a glaze, paint light to dark, small light accents on dark paint with `oil`/`digital`.*
 - [x] Global paper texture (`PAPER_TEXTURE` env + persona `defaultPaper`: `smooth` / `cold` / `rough`), also used by dry brush. *Paper shows only through paint; background stays flat. Watercolor, pastel, naive default to `cold`.*
+- [x] Subagent check (watercolor lighthouse, watercolor village at dusk, pastel garden; 2 steps each). The lighthouse worked as intended: tower reserved as paper, red bands glazed, lamp opaque on top. Follow-ups: granulation scales with how deep the colour is (pale tints stayed sandpapery); pastel bristle streaks weaker (wide strokes looked like scanlines; the paper tooth carries the texture now); prompt: watercolor darks in one or two mixed washes (stacked glazes turn muddy / near-black), no complementary glazes over each other, light accents after the washes; pastel base and subject at opacity 0.7–1 (grain lightens).
 - [x] Re-render ex3 (watercolor) and compare. *Oil/ink/digital on smooth paper are pixel-identical to before. A 1000 px watercolor wash costs ~230 ms/frame vs ~180 ms for oil.*
 
 ### Phase 3 (later)

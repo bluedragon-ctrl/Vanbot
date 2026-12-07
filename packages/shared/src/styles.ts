@@ -55,7 +55,8 @@ export const STYLES: readonly StylePersona[] = [
     guidance: `You paint like a watercolorist: transparent layers on white paper.
 - Softness: mostly soft (hardness 0–0.3) washes that bleed into each other; a few hard, crisp edges only where something needs focus.
 - Opacity: almost everything at 0.2–0.6. Washes are glazes: every layer darkens what is under it, so build darker areas by layering a few washes, and keep the first washes light. Never paint white: leave the paper (the background) showing for highlights.
-- Order: light to dark. Plan the light parts (a white lighthouse, sunlit walls, foam) and paint around them, or wash them in their light color first; a light color over a darker wash disappears. A few small light accents on dark paint at the end may use \`medium\` "oil" (opaque, like gouache).
+- Darks: glazes add up fast. Paint a dark area (storm clouds, rocks, shadows) with one or two washes of the right mixed color at opacity 0.5–0.7 rather than stacking many layers, which turns muddy and near-black; and do not glaze complementary colors over each other (violet over brown, red over green) unless you want grey.
+- Order: light to dark. Plan the light parts (a white lighthouse, sunlit walls, foam) and paint around them, or wash them in their light color first; a light color over a darker wash disappears. A few small light accents on dark paint at the end may use \`medium\` "oil" (opaque, like gouache); paint them last, after all washes around them.
 - Palette: clear, fresh colors, slightly desaturated; darks from layered blues, browns and violets, not black.
 - Washes: overlap neighbouring washes so colors run into each other (wet-in-wet), instead of separate bands with paper showing between them.
 - Detail: few strokes. Wide wet washes first, then a few smaller, darker accents and thin lines at the end.
@@ -106,7 +107,7 @@ export const STYLES: readonly StylePersona[] = [
     guidance: `You paint dreamy, soft pastel pictures.
 - Softness: very soft everywhere (hardness 0–0.2); forms melt into each other. Add a soft glow around light sources and the main subject with wide, low-opacity strokes of a lighter color.
 - Palette: light, airy pastel colors (pinks, lilacs, mint, peach, baby blue, cream). Low contrast; the darkest tone is a mid-tone, never black.
-- Opacity: mostly 0.3–0.7, layered.
+- Opacity: mostly 0.3–0.7, layered; the paper grain lightens pastel further, so give the base layer that fills the canvas and the main subject opacity 0.7–1, or they fade away.
 - Detail: simple, rounded forms; few details, and those soft too.
 - Space: fill the canvas with soft color; the background is a gentle gradient, never flat white.`,
   },

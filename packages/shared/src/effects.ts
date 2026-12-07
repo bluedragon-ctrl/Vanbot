@@ -580,7 +580,10 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   const wet = P.blend === "multiply";
   const wetEdge = P.wetEdge;
   const tooth = paper && !wet ? paperP.tooth * Math.min(1, ts) : 0;
-  const gran = P.granulation * ts * paperP.granulation;
+  // Pigment granulates in deep washes; pale tints stay smooth.
+  const [lr, lg, lb] = parseHex(stroke.color);
+  const depth = 1 - (0.299 * lr + 0.587 * lg + 0.114 * lb) / 255;
+  const gran = P.granulation * ts * paperP.granulation * (0.25 + 0.75 * smoothstep(depth / 0.6));
   const edgeDk = P.edgeDarken * ts;
   // Pigment collects within ~this many px of the edge.
   const blurR = Math.max(3, Math.min(20, 2 + 0.1 * w0));
