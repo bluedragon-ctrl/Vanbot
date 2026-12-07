@@ -79,8 +79,26 @@ export const textureScale = (texture: number) => 2 * clamp01(texture);
  * the start cap and the last one's ahead over the end cap; a sharp turn gets a
  * longer strip so the outside of the corner is covered.
  */
-export function effectStamps(stroke: SanitizedStroke, P: MediumParams = MEDIUM_PARAMS[stroke.medium], seed = strokeSeed(stroke)): EffectStamp[] {
+/** Visible area of the canvas; ends of a stroke outside it get no touch-down or lift-off. */
+export interface CanvasBounds {
+  width: number;
+  height: number;
+}
+
+export function effectStamps(
+  stroke: SanitizedStroke,
+  P: MediumParams = MEDIUM_PARAMS[stroke.medium],
+  seed = strokeSeed(stroke),
+  bounds?: CanvasBounds,
+): EffectStamp[] {
   const { stamps, length: L } = sampleStamps(stroke);
+  // A stroke that starts or ends beyond the canvas edge carries on past it:
+  // the brush touches down and lifts off off-canvas, so neither the pressure
+  // ramp nor the split bristles of that end may show inside the canvas.
+  const outside = (p: { x: number; y: number } | undefined) =>
+    !!bounds && !!p && (p.x < 0 || p.y < 0 || p.x > bounds.width || p.y > bounds.height);
+  const startOut = outside(stamps[0]);
+  const endOut = outside(stamps[stamps.length - 1]);
   const ts = textureScale(stroke.texture);
   const w0 = Math.max(stroke.width, stroke.widthEnd);
   const tipDir = ((stroke.angle + 90) * Math.PI) / 180;
@@ -105,11 +123,11 @@ export function effectStamps(stroke: SanitizedStroke, P: MediumParams = MEDIUM_P
     }
 
     // Pressure: press down at the start, lift off at the end.
-    const tin = P.pressureIn > 0 && L > 0 ? smoothstep(s.d / (P.pressureIn * L)) : 1;
-    const tout = P.pressureOut > 0 && L > 0 ? smoothstep((L - s.d) / (P.pressureOut * L)) : 1;
+    const tin = !startOut && P.pressureIn > 0 && L > 0 ? smoothstep(s.d / (P.pressureIn * L)) : 1;
+    const tout = !endOut && P.pressureOut > 0 && L > 0 ? smoothstep((L - s.d) / (P.pressureOut * L)) : 1;
     let wf = (P.pressureInMin + (1 - P.pressureInMin) * tin) * (P.pressureOutMin + (1 - P.pressureOutMin) * tout);
     wf = 1 - rampK * (1 - wf);
-    if (P.blob > 0 && L > 0) wf *= 1 + P.blob * rampK * Math.exp(-((s.d / (0.4 * w0)) ** 2));
+    if (!startOut && P.blob > 0 && L > 0) wf *= 1 + P.blob * rampK * Math.exp(-((s.d / (0.4 * w0)) ** 2));
     // Slow wobble of width and position.
     const u = s.d / w0;
     if (P.jitterWidth > 0) wf *= 1 + P.jitterWidth * ts * (fbm1D(u / 0.7, seed + 2) - 0.5) * 2;
@@ -232,7 +250,7 @@ export interface TexturedRenderDeps {
   /** Cached bristle texture for the stroke. */
   bristles: (stroke: SanitizedStroke, P: MediumParams, seed: number) => CanvasLike;
   /** Cached effect stamps for the stroke. */
-  stamps: (stroke: SanitizedStroke, P: MediumParams, seed: number) => EffectStamp[];
+  stamps: (stroke: SanitizedStroke, P: MediumParams, seed: number, bounds?: CanvasBounds) => EffectStamp[];
 }
 
 function parseHex(color: string): [number, number, number] {
@@ -244,7 +262,7 @@ function parseHex(color: string): [number, number, number] {
 export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke, progress: number, deps: TexturedRenderDeps): void {
   const P = MEDIUM_PARAMS[stroke.medium];
   const seed = strokeSeed(stroke);
-  const all = deps.stamps(stroke, P, seed);
+  const all = deps.stamps(stroke, P, seed, { width: ctx.canvas.width, height: ctx.canvas.height });
   const n = progress >= 1 ? all.length : Math.max(1, Math.ceil(all.length * progress));
   const tip = deps.tip;
 
