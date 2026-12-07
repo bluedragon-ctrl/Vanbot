@@ -863,7 +863,11 @@ function paintLayer(
   }
   // Dry drawing media: the paper's peaks take the pigment. A soft, wide stroke
   // is a smudge (rubbed in): less tooth.
-  const dryTooth = P.dryTooth > 0 ? Math.min(1, P.dryTooth * ts) * (0.45 + 0.55 * clamp01(stroke.hardness + (1 - clamp01(w0 / 120)))) : 0;
+  // markK: 1 = a drawn mark (hard or thin), 0 = a smudge (soft and wide).
+  const markK = smoothstep(stroke.hardness / 0.6 + (1 - clamp01(w0 / 100)));
+  const dryTooth = P.dryTooth > 0 ? Math.min(1, P.dryTooth * ts) * (0.12 + 0.88 * markK) : 0;
+  // A mark's opacity is how hard it is pressed; a smudge's is how much tone is rubbed in.
+  const pressure = 1 - markK * 0.6 * (1 - stroke.opacity);
   const toothT = dryTooth > 0 ? (paper ?? (P.dryToothCoarse ? paperTile("cold") : fineToothTile())) : null;
   // Thin lines are pressed harder per pixel (and their antialiased coverage never reaches 1).
   const thinPress = 0.12 * (1 - clamp01((w0 - 2) / 8));
@@ -943,7 +947,7 @@ function paintLayer(
       if (toothT) {
         // Valleys deeper than the pressure reaches stay white (a faint mark = light pressure).
         const tv = toothT[(gy & 511) * 512 + (gx & 511)];
-        const reach = 0.12 + thinPress + a * (0.45 + 0.55 * stroke.opacity);
+        const reach = 0.1 + thinPress + 1.2 * a * pressure;
         a *= 1 - dryTooth * (1 - smoothstep((reach - tv) / 0.18));
       }
 

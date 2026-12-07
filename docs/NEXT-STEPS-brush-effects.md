@@ -156,7 +156,7 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 
 ### Dry drawing media
 - [x] `charcoal` and `pencil` media with a `dryTooth` effect (pigment only on the paper's peaks; light pressure, i.e. low coverage or opacity, leaves the valleys white; soft wide strokes are smudges with less tooth). Charcoal uses a coarse tooth on smooth paper, pencil a fine one. "Pencil sketch" and "Charcoal drawing" personas (cold paper); prompt line on hatching and smudging.
-- [ ] Subagent check: does the model hatch and smudge sensibly with the new personas?
+- [x] Haiku subagent check (pencil: oak by a path, cat on a windowsill; charcoal: stormy lighthouse, pears and jug; 2 steps each). Pencil lines and hatching read well. Fixes: soft, wide strokes are smudges (little tooth, opacity = tone) and only hard or thin marks treat opacity as pressure (low-opacity smudges had turned into static); firm charcoal fills more of the tooth (darks looked like static, not velvety). Prompt: how firm a dry mark is, minimum width/opacity for fine lines, hatching vs "no regular rows", erasing with soft background-colour strokes instead of hard rectangles. Remaining weaknesses were Haiku's drawing (round "balloon" tree crowns, column-shaped pears).
 
 ### Phase 4: ideas (not started)
 
