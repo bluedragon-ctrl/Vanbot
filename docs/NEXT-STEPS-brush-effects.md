@@ -149,9 +149,11 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 - [x] Subagent check (watercolor lighthouse, watercolor village at dusk, pastel garden; 2 steps each). The lighthouse worked as intended: tower reserved as paper, red bands glazed, lamp opaque on top. Follow-ups: granulation scales with how deep the colour is (pale tints stayed sandpapery); pastel bristle streaks weaker (wide strokes looked like scanlines; the paper tooth carries the texture now); prompt: watercolor darks in one or two mixed washes (stacked glazes turn muddy / near-black), no complementary glazes over each other, light accents after the washes; pastel base and subject at opacity 0.7–1 (grain lightens).
 - [x] Re-render ex3 (watercolor) and compare. *Oil/ink/digital on smooth paper are pixel-identical to before. A 1000 px watercolor wash costs ~230 ms/frame vs ~180 ms for oil.*
 
-### Phase 3 (later)
-- Real wet-in-wet: a wetness map kept across strokes within one step; wet strokes diffuse into each other.
-- Impasto lighting (thickness → emboss highlights).
+### Phase 3: wet-in-wet and impasto
+- [x] Wet-in-wet: the renderer keeps a wetness map for the current step (finished watercolor and `wet` strokes write it; `BrushRenderer.dry()` at every step, replay, load, undo, clear). A stroke with `wet: true` (watercolor / ink only) mixes its mask with a widely blurred, noise-warped copy where the paper is wet (soft, feathery bleed that stops at the edge of the wet area, no dried rim); on dry paper it is unchanged. Saved logs keep their steps on load. Prompt: lay a wash, then drop `wet` strokes into it in the same call (clouds, distant trees, reflections, glows); crisp details without `wet` or later. *A wet stroke costs ~20% more (93 vs 77 ms for a 120 px curve).*
+- [x] Impasto (`impasto` per medium: oil 0.5, dry 0.2): height = coverage × bristle density + lumps, shaded by its slope towards an upper-left light; scales with `texture` and `load`, fades on brushes wider than ~200 px. *Oil ~15% slower.* Watercolor, ink and digital without `wet` are pixel-identical to before.
+- [ ] Subagent check: does the model use `wet` sensibly (watercolor sky / reflections)?
+- Ideas: blooms / backruns (cauliflower edges where wetter paint hits a damp wash); impasto shadows cast onto the canvas beside a stroke; light direction per painting.
 
 ---
 

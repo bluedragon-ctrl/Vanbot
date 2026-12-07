@@ -117,6 +117,7 @@ function pushUndo() {
 }
 
 function clearCanvas() {
+  renderer.dry();
   background = config.backgroundColor;
   fillBackground(ctx, background);
 }
@@ -206,6 +207,8 @@ async function drawGradually(stroke: SanitizedStroke, ms: number, signal: AbortS
  * Returns the number of strokes painted completely.
  */
 async function animateStrokes(strokes: SanitizedStroke[], signal: AbortSignal | null, onStroke?: (i: number) => void) {
+  // One call = one step: paint from earlier steps has dried (wet-in-wet only within a step).
+  renderer.dry();
   for (let i = 0; i < strokes.length; i++) {
     if (signal?.aborted) return i;
     let speed = drawSpeed();
@@ -365,6 +368,7 @@ buttons.undo.addEventListener("click", () => {
   const entry = undoStack.pop();
   if (!entry || busy) return;
   ctx.putImageData(entry.image, 0, 0);
+  renderer.dry();
   history = entry.history;
   background = entry.background;
   renderMessages();
@@ -423,16 +427,20 @@ loadFile.addEventListener("change", async () => {
   let total = 0;
   let dropped = 0;
   for (const item of parsed.instructions) {
-    const res = sanitizeStrokes(item.strokes, { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight });
-    dropped += res.dropped;
-    const rec: InstructionRecord = { instruction: item.instruction, style: item.style, steps: [res.strokes] };
+    const rec: InstructionRecord = { instruction: item.instruction, style: item.style, steps: [] };
     history.push(rec);
     renderMessages();
     setStatus(`Replaying ${file.name}…`);
-    // Stop skips the animation: the rest is painted at once.
-    const painted = await animateStrokes(res.strokes, signal);
-    renderer.renderStrokes(ctx, res.strokes.slice(painted));
-    total += res.strokes.length;
+    // Steps are kept: wet-in-wet paint only bleeds within its own step.
+    for (const raw of item.steps) {
+      const res = sanitizeStrokes(raw, { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight });
+      dropped += res.dropped;
+      rec.steps.push(res.strokes);
+      // Stop skips the animation: the rest is painted at once.
+      const painted = await animateStrokes(res.strokes, signal);
+      renderer.renderStrokes(ctx, res.strokes.slice(painted));
+      total += res.strokes.length;
+    }
   }
   busy = false;
   abort = null;

@@ -34,6 +34,12 @@ import type { SanitizedStroke } from "./schema.js";
  *   canvas-fixed displacement field), pigment collects at the edge (mask −
  *   blurred mask) and settles in the paper valleys (granulation), both as
  *   extra pigment density; the layer is composited as a multiply glaze.
+ * - Wet-in-wet (stroke.wet): where earlier strokes of the same step left the
+ *   paper wet (deps.wet), the mask is mixed with a widely blurred, warped copy
+ *   of itself, so the paint bleeds softly into the wet area and stops at its
+ *   edge. Finished watercolor and wet strokes write their coverage to the map.
+ * - Impasto (oil, dry): a height field (coverage × bristle density + lumps)
+ *   shades every pixel by its slope towards a light in the upper left.
  *
  * All randomness comes from seeded noise: the stroke's seed (hash of its own
  * data) for its pattern, and tiles fixed to canvas coordinates for grain, so
@@ -378,6 +384,9 @@ export function renderBristleTexture(factory: CanvasFactory, stroke: SanitizedSt
   return canvas;
 }
 
+/** Shading per unit of paint-surface slope (impasto). */
+const IMPASTO_GAIN = 3;
+
 /** ln(v / 255) for v = 0..255 (v = 0 treated as 1). */
 const LN255 = Float64Array.from({ length: 256 }, (_, v) => Math.log(Math.max(1, v) / 255));
 
@@ -390,6 +399,17 @@ const tiles = () => ({
 /** Displacement field for the wandering watercolor edge (x and y), values 0..1. */
 const spreadTiles = () => ({ sx: noiseTile(512, 40, 101, 3), sy: noiseTile(512, 40, 103, 3) });
 
+/**
+ * Where the paper is still wet in the current step (canvas-sized, 0..255).
+ * Watercolor strokes and wet strokes wet it; the caller dries it between
+ * steps (BrushRenderer.dry).
+ */
+export interface WetMap {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
 export interface TexturedRenderDeps {
   factory: CanvasFactory;
   /** Coverage tip mask (grey on black) for the stroke at a reference size. */
@@ -398,6 +418,8 @@ export interface TexturedRenderDeps {
   bristles: (stroke: SanitizedStroke, P: MediumParams, seed: number) => CanvasLike;
   /** Cached effect stamps for the stroke. */
   stamps: (stroke: SanitizedStroke, P: MediumParams, seed: number, bounds?: CanvasBounds) => EffectStamp[];
+  /** Wetness of the current step; omitted = no wet-in-wet (everything dry). */
+  wet?: WetMap;
 }
 
 function parseHex(color: string): [number, number, number] {
@@ -506,7 +528,12 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   const w0 = Math.max(stroke.width, stroke.widthEnd);
   // Wandering edge: up to this many px in or out (the layer grows by it).
   const spreadA = P.spread > 0 ? Math.min(18, P.spread * ts * w0) : 0;
-  const pad = spreadA > 0.5 ? Math.ceil(spreadA) + 1 : 0;
+  // Wet-in-wet: the paint bleeds up to ~this far into wet paint around it.
+  const wetMap = deps.wet && deps.wet.width === ctx.canvas.width && deps.wet.height === ctx.canvas.height ? deps.wet : null;
+  const wetIn = stroke.wet && wetMap ? wetMap : null;
+  const bleed = wetIn ? Math.min(40, Math.max(8, 5 + 0.35 * w0)) : 0;
+  const reach = spreadA + bleed;
+  const pad = reach > 0.5 ? Math.ceil(reach) + 1 : 0;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const rects: { x: number; y: number; w: number; h: number }[] = new Array(n);
   for (let i = 0; i < n; i++) {
@@ -538,6 +565,7 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   lctx.imageSmoothingEnabled = true;
   for (const r of rects) lctx.drawImage(tip.canvas, r.x - bx, r.y - by, r.w, r.h);
   const cov = lctx.getImageData(0, 0, bw, bh);
+  const cd0 = cov.data;
 
   // 2. Bristle layer: strips rotated to the path, latest stamp on top.
   const tex = deps.bristles(stroke, P, seed);
@@ -589,6 +617,30 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   const blurR = Math.max(3, Math.min(20, 2 + 0.1 * w0));
   const blurred = edgeDk > 0 ? blurMask(cov.data, bw, bh, blurR) : null;
   const sp = spreadA > 0.5 ? spreadTiles() : null;
+  const blurWet = wetIn ? blurMask(cov.data, bw, bh, bleed) : null;
+  const spw = wetIn ? spreadTiles() : null;
+  // A finished watercolor or wet stroke leaves the paper wet for the rest of the step.
+  const wetOut = wetMap && n === all.length && (P.blend === "multiply" || stroke.wet) ? wetMap : null;
+
+  // Impasto: a height field (coverage × bristle density + lumps), lit from the upper left.
+  // Big brushes (background washes) lay paint thin.
+  const imp = P.impasto > 0 ? P.impasto * ts * (0.4 + 0.6 * clamp01(stroke.load)) * clamp01(1.5 - w0 / 200) : 0;
+  let height: Float32Array | null = null;
+  if (imp > 0.01) {
+    height = new Float32Array(bw * bh);
+    for (let py = 0; py < bh; py++) {
+      const rowF = ((by + py + oy) & 255) * 256;
+      for (let px = 0; px < bw; px++) {
+        const i = py * bw + px;
+        const c = cd0[i * 4];
+        if (c === 0) continue;
+        const ba = bri[i * 4 + 3] / 255;
+        const R = (bri[i * 4] / 255) * ba + NEUTRAL * (1 - ba);
+        const lump = mid[rowF + ((bx + px + ox + 61) & 255)];
+        height[i] = (c / 255) * (0.35 + 0.65 * R * R + 0.25 * lump);
+      }
+    }
+  }
   const sox = (seed >>> 3) & 511;
   const soy = (seed >>> 13) & 511;
 
@@ -623,10 +675,23 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
         my += Math.max(-1, Math.min(1, (sp.sy[k] - 0.5) * 5)) * spreadA;
         c = sampleMask(cd, bw, bh, mx, my);
       } else c = cd[i] / 255;
-      if (c === 0) continue; // stays transparent
-      if (wetEdge > 0) c += wetEdge * (smoothstep(c / 0.6) - c);
+      // Wetness of the paper under this pixel (earlier strokes of this step).
+      const wv = wetIn ? smoothstep(wetIn.data[gy * W + gx] / 255 / 0.6) : 0;
+      if (c === 0 && wv === 0) continue; // stays transparent
+      if (wetEdge > 0) c += wetEdge * (1 - wv) * (smoothstep(c / 0.6) - c);
       const c0 = c;
       for (const re of ends) c *= raggedKeep(re, gx + 0.5, gy + 0.5);
+      if (wv > 0) {
+        // Wet-in-wet: the paint spreads into the wet paint around it, with a
+        // soft, feathery front (a widely blurred, noise-warped mask).
+        const k = ((gy + soy + 211) & 511) * 512 + ((gx + sox + 307) & 511);
+        const wx = px + 0.5 + Math.max(-1, Math.min(1, (spw!.sx[k] - 0.5) * 4)) * 0.45 * bleed;
+        const wy = py + 0.5 + Math.max(-1, Math.min(1, (spw!.sy[k] - 0.5) * 4)) * 0.45 * bleed;
+        // Feathery front: the threshold wanders a little at a finer scale.
+        const fr = 0.8 + 0.4 * mid[rowF + ((gx + ox + 29) & 255)];
+        const cw = smoothstep((sampleGrid(blurWet!, wx, wy) * fr - 0.08) / 0.32);
+        c += wv * (cw - c);
+      }
       if (c === 0) continue;
       const ba = bri[i + 3] / 255;
       const R = (bri[i] / 255) * ba + NEUTRAL * (1 - ba);
@@ -670,7 +735,8 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
       // and in the paper valleys, less on the peaks. Density ρ works like ρ
       // layers of the glaze: alpha 1 − (1 − a)^ρ, colour c·(c/255)^(ρ−1).
       let rho = 1;
-      if (blurred) rho += edgeDk * 3 * clamp01(c0 - sampleGrid(blurred, mx, my));
+      // (No dried rim where the paint bleeds into a wet wash.)
+      if (blurred) rho += edgeDk * 3 * (1 - wv) * clamp01(c0 - sampleGrid(blurred, mx, my));
       if (gran > 0) rho += gran * ((paper ? valley : fine[rowF + ((gx + ox + 97) & 255)]) - 0.35) * 1.5;
       if (rho !== 1) {
         if (rho < 0.3) rho = 0.3;
@@ -680,10 +746,37 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
         g *= Math.exp(e * LN255[g | 0]);
         b *= Math.exp(e * LN255[b | 0]);
       }
+      if (height) {
+        // Slope of the paint surface (over ±2 px); light from the upper left.
+        const j = py * bw + px;
+        const xa = px > 1 ? j - 2 : j - px;
+        const xb = px < bw - 2 ? j + 2 : j + (bw - 1 - px);
+        const ya = py > 1 ? j - 2 * bw : j - py * bw;
+        const yb = py < bh - 2 ? j + 2 * bw : j + (bh - 1 - py) * bw;
+        const sx = (height[xb] - height[xa]) / Math.max(1, ((xb - xa) | 0));
+        const sy = (height[yb] - height[ya]) / Math.max(1, ((yb - ya) / bw) | 0);
+        const lit = imp * IMPASTO_GAIN * (0.6 * sx + 0.8 * sy);
+        if (lit > 0) {
+          const k = Math.min(0.55, lit);
+          r += (255 - r) * k;
+          g += (255 - g) * k;
+          b += (255 - b) * k;
+        } else if (lit < 0) {
+          const k = 1 + Math.max(-0.45, lit);
+          r *= k;
+          g *= k;
+          b *= k;
+        }
+      }
       d[i] = r;
       d[i + 1] = g;
       d[i + 2] = b;
       d[i + 3] = a * 255;
+      if (wetOut) {
+        const wi = gy * W + gx;
+        const v = Math.round(smoothstep(c / 0.4) * 255);
+        if (v > wetOut.data[wi]) wetOut.data[wi] = v;
+      }
     }
   }
   lctx.putImageData(out, 0, 0); // replaces the mask pixels

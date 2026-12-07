@@ -99,6 +99,7 @@ interface Stroke {
   load?: number;           // 0..1 paint on the brush; low = dry-brush tail. Default per medium
   texture?: number;        // 0..1 bristle streaks / grain / ragged edges. Default per style or 0.5
   color2?: string;         // second "#rrggbb" streaked in along the bristles
+  wet?: boolean;           // watercolor / ink: wet-in-wet, bleeds into watercolor painted earlier in the same step
   seed?: number;           // extra seed for the texture pattern
 }
 ```
@@ -139,12 +140,12 @@ The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line 
 
 ## Paint media
 
-Strokes are painted in a *medium* that makes them look like real paint instead of flat digital shapes. Presets live in `packages/shared/src/media.ts`; the model only picks `medium`, `load`, `texture` and `color2`.
+Strokes are painted in a *medium* that makes them look like real paint instead of flat digital shapes. Presets live in `packages/shared/src/media.ts`; the model only picks `medium`, `load`, `texture`, `color2` and `wet`.
 
 | Medium | Look |
 |---|---|
 | `digital` | Flat colour, smooth edges: exactly the pre-media engine (pinned by a pixel-hash test). Default when nothing is set. |
-| `oil` | Bristle streaks along the path, paint blob at touch-down, slight colour variation, runs a little dry at the end. |
+| `oil` | Bristle streaks along the path, paint blob at touch-down, slight colour variation, runs a little dry at the end. Thick paint: lit from the upper left, its ridges, lumps and edges catch the light (impasto). |
 | `dry` | Dry brush / crayon: scratchy broken streaks, paper grain. |
 | `watercolor` | Transparent glazes (multiply: overlaps get darker, light paint cannot cover dark; only near-white still covers a little), irregular wandering edges that dry darker, pigment granulating in the paper's valleys, uneven blotches, no bristle marks. |
 | `ink` | Pressed-in start, tapering lift-off, dry-brush streaks in the tail. |
@@ -153,6 +154,8 @@ Strokes are painted in a *medium* that makes them look like real paint instead o
 Defaults are resolved on the server: stroke field → call-level `medium` → the style persona's `defaultMedium` / `defaultTexture` → `digital`. Server responses and saved logs therefore carry explicit values; old logs without `medium` render exactly as before.
 
 **Paper.** Textured strokes carry a `paper`: `smooth` (default, fine even grain), `cold` (cold-pressed, visible tooth) or `rough`. The paper is fixed to canvas coordinates and shows only through paint: grain, dry-brush strokes skipping its valleys, and watercolor granulation; the background stays flat. The server sets it: `PAPER_TEXTURE` in `.env` for every style, else the persona's `defaultPaper` (watercolor, pastel and naive: `cold`). The model does not choose it.
+
+**Wet-in-wet.** Watercolor leaves the paper wet until the end of the step (one `paint` call). A watercolor or ink stroke with `wet: true` painted into that wet area bleeds into it with a soft, feathery front and stops where the wet area ends; on dry paper it looks as without `wet`. Paint from earlier steps has dried, so the client calls `BrushRenderer.dry()` at every step (also on replay, load, undo and clear). Saved stroke logs keep their steps, so loading a log repaints it the same way.
 
 Tune presets on `/test.html` (Medium, Paper, Texture, Load and Color 2 controls override every stroke) or headlessly: `npm run render -- --style impressionist out ex.json`, or `--medium m` / `--force-medium m` / `--texture t` / `--load l` / `--paper p`.
 
@@ -163,7 +166,7 @@ Choices made where the spec left room, and why.
 **Brush engine**
 - Stamps within one stroke are combined with *max coverage*, not stacked with alpha: the tip is pre-rendered as a grey coverage mask, the stamps are drawn with the `lighten` blend onto a black layer, and the layer is then turned into the stroke color with coverage as alpha. Overlapping stamps never get darker, and soft edges stay soft (plain alpha stacking makes soft brushes almost hard after a few overlaps). The layer is composited with `globalAlpha = opacity`, as the spec asks.
 - Stamp spacing is `max(1, size × 0.15)` with `size` = the tip's *smaller* dimension (`width × aspect` for flat and ellipse tips), capped at `sqrt(0.4 × size)` for large tips. Without this, thin flat tips leave a sawtooth and big round tips leave visible scallops or banding.
-- Paint effects (`packages/shared/src/effects.ts`, every medium but `digital`): stamps get a pressure ramp, a touch-down blob and a slow seeded wobble of position and width, plus a *dryness* (lift-off and the paint load running out, which only sets in on strokes several brush widths long and not on very wide brushes). The ends of a stroke are ragged: each bristle row stops a seeded distance short of the tip outline (more at the lift-off, more with a dry brush), except at ends beyond the canvas edge. A second layer holds a seeded 1D bristle profile across the brush, drawn as short strips rotated to the path at every stamp and scaled to the stamp's smooth width, so bristles converge on tapers. Its channels carry paint density (gaps widen with dryness), where `color2` is loaded, and per-bristle lightness. Strips are feathered along the path and drawn in order, so dryness changes blend smoothly. Per pixel: alpha = coverage × bristle density with edge noise, paper grain and wash blotches; colour gets low-frequency and per-bristle lightness variation. All randomness is seeded: the pattern from a hash of the stroke's own data (+ `seed`), grain from noise tiles fixed to canvas coordinates. The same stroke always gives the same pixels, and a partially drawn stroke is a prefix of the full one. Effect stamps and bristle textures are cached per stroke for animation. Watercolor adds: the mask is sampled through a canvas-fixed displacement field (wandering edges), soft edges are firmed up a little, and pigment density rises at the drying edge (mask − blurred mask) and in the paper valleys; density ρ acts like ρ layers of the glaze. The layer is composited with `multiply` (near-white paint partly `source-over`).
+- Paint effects (`packages/shared/src/effects.ts`, every medium but `digital`): stamps get a pressure ramp, a touch-down blob and a slow seeded wobble of position and width, plus a *dryness* (lift-off and the paint load running out, which only sets in on strokes several brush widths long and not on very wide brushes). The ends of a stroke are ragged: each bristle row stops a seeded distance short of the tip outline (more at the lift-off, more with a dry brush), except at ends beyond the canvas edge. A second layer holds a seeded 1D bristle profile across the brush, drawn as short strips rotated to the path at every stamp and scaled to the stamp's smooth width, so bristles converge on tapers. Its channels carry paint density (gaps widen with dryness), where `color2` is loaded, and per-bristle lightness. Strips are feathered along the path and drawn in order, so dryness changes blend smoothly. Per pixel: alpha = coverage × bristle density with edge noise, paper grain and wash blotches; colour gets low-frequency and per-bristle lightness variation. All randomness is seeded: the pattern from a hash of the stroke's own data (+ `seed`), grain from noise tiles fixed to canvas coordinates. The same stroke always gives the same pixels, and a partially drawn stroke is a prefix of the full one. Effect stamps and bristle textures are cached per stroke for animation. Watercolor adds: the mask is sampled through a canvas-fixed displacement field (wandering edges), soft edges are firmed up a little, and pigment density rises at the drying edge (mask − blurred mask) and in the paper valleys; density ρ acts like ρ layers of the glaze. The layer is composited with `multiply` (near-white paint partly `source-over`). Wet-in-wet: the renderer keeps a canvas-sized wetness map for the current step (finished watercolor and `wet` strokes write their coverage); where a `wet` stroke lands on wet paper its mask is mixed with a widely blurred, noise-warped copy of itself, and the dried rim is left out. Impasto (oil, a little for `dry`): a height field from coverage × bristle density plus canvas-fixed lumps shades each pixel by its slope (±2 px) towards a light in the upper left; strength grows with `texture` and `load` and fades out on very wide brushes.
 - Cost: an ordinary 60 px stroke takes ~8 ms per render with effects vs ~3 ms digital (Node, @napi-rs/canvas). A 1000 px wash takes ~120 ms vs ~88 ms digital, so gradual drawing of huge washes is not smooth; the stamp pass over the large mask dominates for both and is the place to optimise (e.g. a reduced-resolution mask for huge soft strokes).
 - Tip masks are cached (LRU, 64 entries) and rendered at the stroke's largest width, up to 512 px; bigger brushes scale that mask up (edges of huge hard brushes are therefore slightly blurred).
 - Soft square/flat tips use a separable falloff (like a blurred rectangle, with rounded soft corners); round/ellipse tips use a radial falloff.
@@ -194,7 +197,7 @@ Choices made where the spec left room, and why.
 
 ## Later (not in v1, nothing blocks them)
 
-Streaming strokes while Claude generates them, server-side rendering (the brush engine is already DOM-free), saving paintings on the server, watercolor glazing / paper texture (Phase 2 in `docs/NEXT-STEPS-brush-effects.md`), an eraser mode, rate limiting, user painting.
+Streaming strokes while Claude generates them, server-side rendering (the brush engine is already DOM-free), saving paintings on the server, an eraser mode, rate limiting, user painting.
 
 ## Troubleshooting
 

@@ -33,6 +33,9 @@ export interface SanitizeResult {
 
 export const MIN_ASPECT = 0.02;
 
+/** Media that can be painted wet-in-wet (`wet`). */
+export const WET_MEDIA: ReadonlySet<Medium> = new Set<Medium>(["watercolor", "ink"]);
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function normalizeColor(c: string): string {
@@ -102,6 +105,7 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
     texture: clamp(s.texture ?? opts.defaults?.texture ?? preset.texture, 0, 1),
   };
   if (s.color2) out.color2 = normalizeColor(s.color2);
+  if (s.wet === true && WET_MEDIA.has(medium)) out.wet = true;
   // The paper only shows through textured paint; "smooth" is the default.
   const paperIn = s.paper?.trim().toLowerCase();
   const paper = isPaper(paperIn) ? paperIn : opts.defaults?.paper;

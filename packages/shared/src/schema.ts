@@ -51,6 +51,8 @@ export const StrokeSchema = z.object({
   load: num.optional(),
   texture: num.optional(),
   color2: ColorSchema.optional(),
+  /** Painted into still-wet paint of the same step (watercolor / ink): bleeds softly into it. */
+  wet: z.boolean().optional(),
   /** Paper the stroke is painted on (see paper.ts); set by the server, not the model. */
   paper: z.string().max(32).optional(),
   /** Extra seed for the stroke's randomness (texture pattern). */
@@ -83,6 +85,8 @@ export interface SanitizedStroke {
   texture: number; // 0..1
   /** Second colour streaked in along the bristles ("#rrggbb"). */
   color2?: string;
+  /** Wet-in-wet: bleeds into wet washes of the same step. Only watercolor and ink. */
+  wet?: true;
   /** Paper tooth under the stroke; unset = "smooth". Not set on digital strokes. */
   paper?: Paper;
   /** Extra seed (integer). */

@@ -21,6 +21,7 @@ const useLoad = $<HTMLInputElement>("useLoad");
 const load = $<HTMLInputElement>("load");
 const useColor2 = $<HTMLInputElement>("useColor2");
 const color2 = $<HTMLInputElement>("color2");
+const wet = $<HTMLInputElement>("wet");
 
 /** Apply the paint-effect overrides from the controls to raw strokes. */
 function applyOverrides(raw: unknown[]): unknown[] {
@@ -30,6 +31,7 @@ function applyOverrides(raw: unknown[]): unknown[] {
   if (useTexture.checked) o.texture = Number(texture.value);
   if (useLoad.checked) o.load = Number(load.value);
   if (useColor2.checked) o.color2 = color2.value;
+  if (wet.checked) o.wet = true;
   if (Object.keys(o).length === 0) return raw;
   return raw.map((s) => (s && typeof s === "object" ? { ...s, ...o } : s));
 }
@@ -77,6 +79,8 @@ async function render() {
   const ctx = get2d(canvas);
   const t0 = performance.now();
   busy = true;
+  // One Render = one step: earlier paint has dried.
+  renderer.dry();
   try {
     for (const s of strokes) {
       renderer.renderStroke(ctx, s);
@@ -146,7 +150,7 @@ async function init() {
     paper.append(opt);
   }
   // Re-render on every effect change (with Clear first, so it is a live preview).
-  for (const el of [medium, paper, useTexture, texture, useLoad, load, useColor2, color2]) {
+  for (const el of [medium, paper, useTexture, texture, useLoad, load, useColor2, color2, wet]) {
     el.addEventListener("input", () => {
       $("textureOut").textContent = texture.value;
       $("loadOut").textContent = load.value;
