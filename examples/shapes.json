@@ -1,0 +1,30 @@
+[
+  { "shape": "round",   "color": "#e63946", "width": 50, "start": [100, 100], "segments": [{ "end": [400, 100] }] },
+  { "shape": "square",  "color": "#457b9d", "width": 50, "start": [100, 200], "segments": [{ "end": [400, 200] }] },
+  { "shape": "flat",    "color": "#2a9d8f", "width": 60, "angle": 30, "start": [100, 300], "segments": [{ "c1": [200, 250], "c2": [300, 350], "end": [400, 300] }] },
+  { "shape": "ellipse", "color": "#f4a261", "width": 60, "angle": 90, "start": [100, 420], "segments": [{ "end": [400, 420] }] },
+
+  { "shape": "round",   "color": "#e63946", "width": 70, "start": [600, 100] },
+  { "shape": "square",  "color": "#457b9d", "width": 70, "angle": 45, "start": [720, 100] },
+  { "shape": "flat",    "color": "#2a9d8f", "width": 90, "angle": 30, "start": [840, 100] },
+  { "shape": "ellipse", "color": "#f4a261", "width": 90, "aspect": 0.4, "angle": -30, "start": [950, 100] },
+
+  { "shape": "round",   "color": "#e63946", "width": 70, "hardness": 0, "start": [600, 260] },
+  { "shape": "square",  "color": "#457b9d", "width": 70, "hardness": 0.3, "start": [720, 260] },
+  { "shape": "flat",    "color": "#2a9d8f", "width": 90, "hardness": 0.5, "angle": 30, "start": [840, 260] },
+  { "shape": "ellipse", "color": "#f4a261", "width": 90, "hardness": 0.2, "start": [950, 260] },
+
+  { "shape": "ellipse", "color": "#2d6a4f", "width": 80, "aspect": 0.35, "angle": 0,   "start": [600, 420] },
+  { "shape": "ellipse", "color": "#2d6a4f", "width": 80, "aspect": 0.35, "angle": 60,  "start": [700, 420] },
+  { "shape": "ellipse", "color": "#2d6a4f", "width": 80, "aspect": 0.35, "angle": 120, "start": [800, 420] },
+  { "shape": "ellipse", "color": "#ff70a6", "width": 40, "start": [900, 420] },
+
+  { "shape": "round",  "color": "#000000", "width": 40, "opacity": 0.25, "start": [100, 600], "segments": [{ "end": [900, 600] }] },
+  { "shape": "round",  "color": "#000000", "width": 40, "opacity": 0.5,  "start": [100, 660], "segments": [{ "end": [900, 660] }] },
+  { "shape": "round",  "color": "#000000", "width": 40, "opacity": 1,    "start": [100, 720], "segments": [{ "end": [900, 720] }] },
+  { "shape": "round",  "color": "#0077b6", "width": 40, "opacity": 0.4,  "start": [500, 560], "segments": [{ "end": [500, 760] }] },
+  { "shape": "round",  "color": "#0077b6", "width": 30, "opacity": 0.4, "start": [150, 850], "segments": [{ "c1": [300, 700], "c2": [300, 1000], "end": [150, 850] }] },
+
+  { "shape": "flat", "color": "#6a040f", "width": 70, "aspect": 0.15, "angle": 0,  "start": [450, 820], "segments": [{ "c1": [600, 720], "c2": [750, 980], "end": [900, 850] }] },
+  { "shape": "flat", "color": "#6a040f", "width": 70, "aspect": 0.15, "angle": 90, "start": [450, 950], "segments": [{ "c1": [600, 850], "c2": [750, 1010], "end": [900, 960] }] }
+]

@@ -1,0 +1,27 @@
+{
+  "name": "vanbot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A browser chatbot where Claude paints with a virtual brush.",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "packages/server",
+    "packages/client"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c blue,green \"npm run dev -w @vanbot/server\" \"npm run dev -w @vanbot/client\"",
+    "build": "npm run build -w @vanbot/shared && npm run build -w @vanbot/client && npm run build -w @vanbot/server",
+    "start": "npm start -w @vanbot/server",
+    "test": "npm test -w @vanbot/shared",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.3"
+  }
+}

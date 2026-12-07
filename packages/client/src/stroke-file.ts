@@ -1,0 +1,46 @@
+import type { SanitizedStroke } from "@vanbot/shared";
+
+/** One user instruction with the strokes of all its steps. */
+export interface InstructionRecord {
+  instruction: string;
+  steps: SanitizedStroke[][];
+}
+
+/** Format of "Save strokes" files. */
+export interface StrokeLogFile {
+  app: "vanbot";
+  version: 1;
+  canvas: { width: number; height: number; background: string };
+  instructions: InstructionRecord[];
+}
+
+export interface ParsedStrokeFile {
+  /** Instructions if the file is a full log, otherwise a single unnamed one. */
+  instructions: { instruction: string; strokes: unknown[] }[];
+  background?: string;
+}
+
+/**
+ * Accepts a VanBot stroke log, a plain array of strokes, or `{ strokes: [...] }`.
+ * Strokes are returned raw; callers sanitize them.
+ */
+export function parseStrokeFile(json: unknown): ParsedStrokeFile {
+  if (Array.isArray(json)) return { instructions: [{ instruction: "", strokes: json }] };
+  if (json && typeof json === "object") {
+    const o = json as Record<string, unknown>;
+    if (Array.isArray(o.instructions)) {
+      const canvas = o.canvas as { background?: unknown } | undefined;
+      return {
+        background: typeof canvas?.background === "string" ? canvas.background : undefined,
+        instructions: o.instructions.map((rec) => {
+          const r = (rec ?? {}) as { instruction?: unknown; steps?: unknown; strokes?: unknown };
+          const steps = Array.isArray(r.steps) ? r.steps : [];
+          const strokes = Array.isArray(r.strokes) ? r.strokes : steps.flatMap((s) => (Array.isArray(s) ? s : []));
+          return { instruction: typeof r.instruction === "string" ? r.instruction : "", strokes };
+        }),
+      };
+    }
+    if (Array.isArray(o.strokes)) return { instructions: [{ instruction: "", strokes: o.strokes }] };
+  }
+  throw new Error("Unrecognized stroke file: expected an array of strokes or a VanBot stroke log");
+}

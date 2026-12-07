@@ -1,0 +1,109 @@
+import {
+  DEFAULT_ASPECT,
+  StrokeSchema,
+  type Point,
+  type SanitizedSegment,
+  type SanitizedStroke,
+} from "./schema.js";
+
+export interface SanitizeOptions {
+  canvasWidth: number;
+  canvasHeight: number;
+  /** Strokes beyond this count are dropped. Default: unlimited. */
+  maxStrokes?: number;
+  /** How far outside the canvas points may lie. Default: 5% of the larger side. */
+  margin?: number;
+}
+
+export interface SanitizeResult {
+  strokes: SanitizedStroke[];
+  /** Strokes that failed validation and were dropped. */
+  dropped: number;
+  /** Valid strokes cut off by `maxStrokes`. */
+  truncated: number;
+}
+
+export const MIN_ASPECT = 0.02;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+function normalizeColor(c: string): string {
+  let hex = c.slice(1).toLowerCase();
+  if (hex.length === 3) hex = hex.replace(/./g, (ch) => ch + ch);
+  return "#" + hex;
+}
+
+/** Validate and sanitize one stroke. Returns null if it is unusable. */
+export function sanitizeStroke(input: unknown, opts: SanitizeOptions): SanitizedStroke | null {
+  const parsed = StrokeSchema.safeParse(input);
+  if (!parsed.success) return null;
+  const s = parsed.data;
+
+  const { canvasWidth: W, canvasHeight: H } = opts;
+  const margin = opts.margin ?? Math.max(W, H) * 0.05;
+  const maxWidth = Math.max(W, H);
+  const pt = (p: Point): Point => [clamp(p[0], -margin, W + margin), clamp(p[1], -margin, H + margin)];
+
+  const shape = s.shape ?? "round";
+  let aspect = s.aspect ?? DEFAULT_ASPECT[shape];
+  let angle = s.angle ?? 0;
+  if (shape === "round" || shape === "square") {
+    aspect = 1;
+  } else {
+    if (aspect <= 0) aspect = MIN_ASPECT;
+    // A tip taller than wide is the same tip rotated by 90 degrees.
+    if (aspect > 1) {
+      aspect = 1 / aspect;
+      angle += 90;
+    }
+    aspect = clamp(aspect, MIN_ASPECT, 1);
+  }
+  angle = ((angle % 360) + 360) % 360;
+
+  const width = clamp(s.width, 1, maxWidth);
+  const widthEnd = clamp(s.widthEnd ?? s.width, 1, maxWidth);
+
+  const segments: SanitizedSegment[] = (s.segments ?? []).map((seg) => {
+    // If only one control point is given, use it for both.
+    const c1 = seg.c1 ?? seg.c2;
+    const c2 = seg.c2 ?? seg.c1;
+    const out: SanitizedSegment = { end: pt(seg.end) };
+    if (c1 && c2) {
+      out.c1 = pt(c1);
+      out.c2 = pt(c2);
+    }
+    return out;
+  });
+
+  return {
+    shape,
+    color: normalizeColor(s.color),
+    opacity: clamp(s.opacity ?? 1, 0, 1),
+    width,
+    widthEnd,
+    aspect,
+    angle,
+    hardness: clamp(s.hardness ?? 1, 0, 1),
+    start: pt(s.start),
+    segments,
+  };
+}
+
+/**
+ * Sanitize a list of strokes: fill in defaults, clamp values, drop invalid
+ * strokes (instead of failing the whole list) and truncate to `maxStrokes`.
+ */
+export function sanitizeStrokes(input: unknown, opts: SanitizeOptions): SanitizeResult {
+  const list = Array.isArray(input) ? input : [];
+  const strokes: SanitizedStroke[] = [];
+  let dropped = Array.isArray(input) ? 0 : input == null ? 0 : 1;
+  for (const item of list) {
+    const s = sanitizeStroke(item, opts);
+    if (s) strokes.push(s);
+    else dropped++;
+  }
+  const max = opts.maxStrokes ?? Infinity;
+  const truncated = Math.max(0, strokes.length - max);
+  if (truncated > 0) strokes.length = max;
+  return { strokes, dropped, truncated };
+}

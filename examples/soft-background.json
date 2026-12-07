@@ -1,0 +1,7 @@
+[
+  { "color": "#f4a261", "width": 700, "hardness": 0, "start": [-100, 200], "segments": [{ "end": [1124, 200] }] },
+  { "color": "#e76f51", "width": 500, "hardness": 0, "opacity": 0.7, "start": [-100, 500], "segments": [{ "end": [1124, 500] }] },
+  { "color": "#264653", "width": 500, "hardness": 0.2, "opacity": 0.9, "start": [-100, 950], "segments": [{ "end": [1124, 950] }] },
+  { "color": "#ffe8a3", "width": 260, "hardness": 0, "start": [700, 350] },
+  { "color": "#fff3c4", "width": 120, "hardness": 0.8, "start": [700, 350] }
+]

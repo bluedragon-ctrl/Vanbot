@@ -1,0 +1,72 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import type { ServerConfig } from "./config.js";
+
+export const PAINT_TOOL_NAME = "paint";
+
+const point = (description: string) => ({
+  type: "array",
+  description,
+  items: { type: "number" },
+  minItems: 2,
+  maxItems: 2,
+});
+
+/** JSON schema of the `paint` tool (mirrors the zod stroke schema in @vanbot/shared). */
+export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
+  const stroke = {
+    type: "object",
+    properties: {
+      shape: { type: "string", enum: ["round", "square", "flat", "ellipse"], description: 'Brush tip; default "round".' },
+      color: { type: "string", description: '"#rrggbb"' },
+      opacity: { type: "number", description: "0..1, default 1" },
+      width: { type: "number", description: "Brush size in px" },
+      widthEnd: { type: "number", description: "Optional width at the end of the stroke (linear taper)" },
+      aspect: { type: "number", description: "Tip height/width ratio for flat (default 0.25) and ellipse (default 0.5)" },
+      angle: { type: "number", description: "Tip rotation in degrees, clockwise; default 0" },
+      hardness: { type: "number", description: "0 = very soft edge, 1 = sharp edge (default)" },
+      start: point("[x, y] start point"),
+      segments: {
+        type: "array",
+        description: "Path as cubic Bézier segments from the previous point. Omit c1/c2 for a straight line. Omit or leave empty for a single stamp at start.",
+        items: {
+          type: "object",
+          properties: {
+            c1: point("First control point [x, y]"),
+            c2: point("Second control point [x, y]"),
+            end: point("End point [x, y]"),
+          },
+          required: ["end"],
+        },
+      },
+    },
+    required: ["color", "width", "start"],
+  };
+
+  const properties: Record<string, unknown> = {};
+  if (c.PLAN_FIELD) {
+    properties.plan = {
+      type: "string",
+      description: "Short composition plan for this call with rough coordinates. Not shown to the user.",
+    };
+  }
+  properties.strokes = {
+    type: "array",
+    description: `Brush strokes, painted in order (max ${c.MAX_STROKES_PER_STEP}).`,
+    items: stroke,
+  };
+  properties.done = {
+    type: "boolean",
+    description: "true if the instruction is fulfilled; false only if another step is clearly needed.",
+  };
+
+  return {
+    name: PAINT_TOOL_NAME,
+    description:
+      "Paint brush strokes onto the canvas. This is the only way to act. Each call is one step; set done to false to see the updated canvas and continue.",
+    input_schema: {
+      type: "object",
+      properties,
+      required: ["strokes", "done"],
+    },
+  };
+}

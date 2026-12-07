@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VanBot</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="layout">
+      <section class="canvas-wrap">
+        <div class="canvas-stack"><canvas id="canvas"></canvas></div>
+      </section>
+      <aside class="panel">
+        <h1>VanBot</h1>
+        <p class="hint">Tell the painter what to paint. Each instruction can build on the last.</p>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <form id="passwordForm" class="row" hidden>
+          <input type="password" id="password" placeholder="App password" autocomplete="current-password" />
+          <button type="submit">Unlock</button>
+        </form>
+        <form id="composer" class="composer">
+          <textarea id="instruction" placeholder="e.g. paint a sunset over the sea" maxlength="4000"></textarea>
+          <button type="submit" id="send" class="primary">Paint</button>
+        </form>
+        <div class="toolbar">
+          <button id="stop" disabled>Stop</button>
+          <button id="undo" disabled>Undo</button>
+          <button id="clear">Clear</button>
+          <button id="export">Export PNG</button>
+          <button id="save">Save strokes</button>
+          <button id="load">Load strokes</button>
+          <input type="file" id="loadFile" accept=".json,application/json" hidden />
+        </div>
+        <div id="status" class="status"></div>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
