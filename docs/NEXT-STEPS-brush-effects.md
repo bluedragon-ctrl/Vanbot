@@ -152,8 +152,16 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 ### Phase 3: wet-in-wet and impasto
 - [x] Wet-in-wet: the renderer keeps a wetness map for the current step (finished watercolor and `wet` strokes write it; `BrushRenderer.dry()` at every step, replay, load, undo, clear). A stroke with `wet: true` (watercolor / ink only) mixes its mask with a widely blurred, noise-warped copy where the paper is wet (soft, feathery bleed that stops at the edge of the wet area, no dried rim); on dry paper it is unchanged. Saved logs keep their steps on load. Prompt: lay a wash, then drop `wet` strokes into it in the same call (clouds, distant trees, reflections, glows); crisp details without `wet` or later. *A wet stroke costs ~20% more (93 vs 77 ms for a 120 px curve).*
 - [x] Impasto (`impasto` per medium: oil 0.5, dry 0.2): height = coverage × bristle density + lumps, shaded by its slope towards an upper-left light; scales with `texture` and `load`, fades on brushes wider than ~200 px. *Oil ~15% slower.* Watercolor, ink and digital without `wet` are pixel-identical to before.
-- [ ] Subagent check: does the model use `wet` sensibly (watercolor sky / reflections)?
-- Ideas: blooms / backruns (cauliflower edges where wetter paint hits a damp wash); impasto shadows cast onto the canvas beside a stroke; light direction per painting.
+- [ ] Subagent check: does the model use `wet` sensibly (watercolor sky / reflections)? Also check the Medium menu: a style painted in a chosen medium (e.g. impressionist in watercolor) should still read well.
+
+### Phase 4: ideas (not started)
+
+| Idea | What it looks like | Implementation sketch | Open points |
+|---|---|---|---|
+| Blooms / backruns | Cauliflower-shaped pale patches with a dark, frilly rim where wetter paint runs into a wash that is already drying (classic watercolor "accident"). | Needs a drying time: store per pixel in the wetness map when it was wetted (stroke index in the step) and treat paint older than ~N strokes as damp, not wet. A `wet` stroke on damp paper: push pigment outward from its mask (density lower inside, a dark rim at a noise-warped, fractal front: threshold a blurred mask with mid- and fine-scale noise), instead of the soft bleed. | Strokes are a proxy for time, so it depends on how many strokes the model paints in a call. Opt-in (`bloom: true`)? Or automatic with a low probability (seeded)? |
+| Impasto cast shadows | Thick oil strokes throw a thin shadow onto the paint beside them (lower right), so they stand off the canvas instead of only being shaded on top. | When compositing an oil stroke, first draw a darkened, slightly blurred copy of its height field offset towards the shadow side (multiply, low alpha, a few px scaled by `impasto × texture × load`), then the stroke. Grow the layer's bbox by the offset. | Has to stay subtle on a busy impressionist canvas (thousands of dabs). Skip on very wide brushes as for impasto. |
+| Light direction per painting | Highlights and shadows of impasto (and cast shadows) match the painting's light (sun to the right, low evening light), not always the upper left. | A light angle per painting: from the model (call-level `light` in degrees or a word like `"left"`, `"top-right"`) or derived from the instruction, stored on each stroke at sanitize like `paper` (so replays match). The shading uses its direction instead of the fixed (−0.6, −0.8). | Who decides: the model per instruction, the person (menu), or a server setting? A per-stroke field would let one stroke differ from its neighbours, which looks wrong; prefer a per-call value resolved onto strokes. |
+| Smaller follow-ups | — | Digital animation frames could use the same reveal cache as textured strokes (18 ms now for a 1000 px wash); the first frame of a huge textured stroke still paints the whole stroke (~120–220 ms), which could move into idle time while the previous stroke animates. | Only worth it if the first-frame hitch is noticeable in the app. |
 
 ---
 
@@ -165,6 +173,6 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 4. With an API key: `npm run smoke -w @vanbot/server -- "..."` and the real app at `npm run dev`.
 
 ## 6. Open questions for the user
-- Classic persona: `digital` (today) or light `oil`?
+- Classic persona: `digital` (today) or light `oil`? *Decided: oil, texture 0.3 (as implemented since Phase 1).*
 - Should the user be able to override medium in the UI (a "Medium" menu next to Style), or only via personas and the model? *Done: Medium and Paper menus below Style; a chosen medium replaces the style's and the model's call-level medium (single strokes may still differ), a chosen paper replaces `PAPER_TEXTURE` and the style's.*
 - Paper texture on by default? *Decided for now: on (cold) for watercolor, pastel and naive; off (smooth) elsewhere; `PAPER_TEXTURE` overrides.*
