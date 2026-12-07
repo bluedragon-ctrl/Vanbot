@@ -18,6 +18,24 @@ export interface PublicConfig {
   paperTexture?: string;
 }
 
+/**
+ * One earlier step of the current instruction, as the client keeps it: the
+ * canvas image sent with that step and Claude's reply to it. The server turns
+ * the list back into a conversation (Claude's `paint` call, then a tool result
+ * with the next canvas), so a later step sees its own plan and strokes.
+ */
+export const StepTurnSchema = z.object({
+  /** Base64 PNG of the canvas sent with that step. */
+  image: z.string().min(1),
+  /** Claude's reply content blocks, exactly as the server returned them. */
+  assistant: z.array(z.record(z.string(), z.unknown())).min(1).max(64),
+  /** Strokes painted in that step. */
+  strokes: z.number().int().min(0),
+  /** The reply was cut off at the output token limit. */
+  cutOff: z.boolean().optional(),
+});
+export type StepTurn = z.infer<typeof StepTurnSchema>;
+
 export const PaintRequestSchema = z.object({
   instruction: z.string().min(1).max(4000),
   previousInstructions: z.array(z.string().max(4000)).max(200).default([]),
@@ -25,6 +43,12 @@ export const PaintRequestSchema = z.object({
   image: z.string().min(1),
   step: z.number().int().min(1),
   totalStrokesSoFar: z.number().int().min(0).default(0),
+  /**
+   * The earlier steps of this instruction's conversation, oldest first. Empty
+   * at step 1; may also be empty (or shorter than step − 1) when the client
+   * started a fresh conversation to keep the request small.
+   */
+  transcript: z.array(StepTurnSchema).max(20).default([]),
   /** Style persona id (see STYLES); unknown or missing ids use the server default. */
   style: z.string().max(64).optional(),
   /** Medium chosen by the person (see MEDIA); replaces the style's default. Empty or unknown = the style's. */
@@ -34,11 +58,25 @@ export const PaintRequestSchema = z.object({
 });
 export type PaintRequest = z.input<typeof PaintRequestSchema>;
 
-export interface PaintResponse {
-  strokes: SanitizedStroke[];
-  done: boolean;
-  usage: { input: number; output: number };
+export interface PaintUsage {
+  input: number;
+  output: number;
 }
+
+/**
+ * `POST /api/paint` answers with newline-delimited JSON (one event per line):
+ * strokes as Claude writes them, then one `end` or `error` event.
+ */
+export type PaintEvent =
+  | { type: "stroke"; stroke: SanitizedStroke }
+  | {
+      type: "end";
+      done: boolean;
+      usage: PaintUsage;
+      /** Claude's reply, to send back as the next step's transcript entry. Missing: start a fresh conversation. */
+      turn?: { assistant: Record<string, unknown>[]; cutOff: boolean };
+    }
+  | { type: "error"; error: string; status: number };
 
 export interface ApiError {
   error: string;

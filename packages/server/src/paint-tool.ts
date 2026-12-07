@@ -61,7 +61,7 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
   properties.medium = {
     type: "string",
     enum: [...MEDIA],
-    description: "Optional default medium for all strokes of this call that do not set their own.",
+    description: "Optional default medium for all strokes of this call that do not set their own. Give it before `strokes`.",
   };
   properties.strokes = {
     type: "array",
@@ -75,6 +75,10 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
 
   return {
     name: PAINT_TOOL_NAME,
+    // Stream the input as it is generated: without this the API buffers the
+    // whole `strokes` parameter, and no stroke arrives before the last one.
+    // The server parses complete strokes itself and sanitizes every one.
+    eager_input_streaming: true,
     description:
       "Paint brush strokes onto the canvas. This is the only way to act. Each call is one step; set done to false to see the updated canvas and continue.",
     input_schema: {

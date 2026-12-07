@@ -11,10 +11,11 @@ import {
   PAPERS,
   sanitizeStrokes,
   STYLES,
+  type PaintEvent,
   type PaintRequest,
-  type PaintResponse,
   type PublicConfig,
   type SanitizedStroke,
+  type StepTurn,
 } from "@vanbot/shared";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG } from "./config.js";
@@ -49,6 +50,11 @@ const mediumSelect = $<HTMLSelectElement>("medium");
 const paperSelect = $<HTMLSelectElement>("paper");
 
 const MAX_UNDO = 30;
+/**
+ * Most bytes of earlier canvas images and replies to send back per step; past
+ * it a step starts a fresh conversation (the API takes requests up to 32 MB).
+ */
+const MAX_TRANSCRIPT_BYTES = 20 * 1024 * 1024;
 const PASSWORD_KEY = "vanbot.password";
 const STYLE_KEY = "vanbot.style";
 const MEDIUM_KEY = "vanbot.medium";
@@ -214,14 +220,20 @@ async function drawGradually(stroke: SanitizedStroke, ms: number, signal: AbortS
 }
 
 /**
- * Animate strokes one at a time at the chosen draw speed. Stops early if the
- * signal aborts; a stroke interrupted halfway is removed again.
- * Returns the number of strokes painted completely.
+ * Animate strokes one at a time at the chosen draw speed. The source may still
+ * be filling (strokes streaming in from Claude): the loop waits for the next
+ * one. Stops early if the signal aborts; a stroke interrupted halfway is
+ * removed again. Returns the number of strokes painted completely.
  */
-async function animateStrokes(strokes: SanitizedStroke[], signal: AbortSignal | null, onStroke?: (i: number) => void) {
+async function animateStrokes(
+  strokes: Iterable<SanitizedStroke> | AsyncIterable<SanitizedStroke>,
+  signal: AbortSignal | null,
+  onStroke?: (n: number, stroke: SanitizedStroke) => void,
+) {
   // One call = one step: paint from earlier steps has dried (wet-in-wet only within a step).
   renderer.dry();
-  for (let i = 0; i < strokes.length; i++) {
+  let i = 0;
+  for await (const stroke of strokes) {
     if (signal?.aborted) return i;
     let speed = drawSpeed();
     if (speed.manual) {
@@ -229,18 +241,52 @@ async function animateStrokes(strokes: SanitizedStroke[], signal: AbortSignal | 
       if (signal?.aborted) return i;
       speed = drawSpeed(); // the speed may have changed while waiting
     }
-    const ms = strokeDuration(speed, pathLength(strokes[i]));
+    const ms = strokeDuration(speed, pathLength(stroke));
     if (ms > 0) {
-      if (!(await drawGradually(strokes[i], ms, signal))) return i;
+      if (!(await drawGradually(stroke, ms, signal))) return i;
     } else {
-      renderer.renderStroke(ctx, strokes[i]);
+      renderer.renderStroke(ctx, stroke);
     }
-    onStroke?.(i + 1);
+    i++;
+    onStroke?.(i, stroke);
     const pause = speed.pauseMs ?? config.animationMsPerStroke;
     if (pause > 0) await wait(pause, signal);
-    else if (i % 20 === 19) await wait(0, signal); // keep the page responsive
+    else if (i % 20 === 0) await wait(0, signal); // keep the page responsive
   }
-  return strokes.length;
+  return i;
+}
+
+/**
+ * Strokes that arrive from the server while earlier ones are still being
+ * drawn. Iterating it yields each stroke once and ends after `close()`.
+ */
+class StrokeQueue implements AsyncIterable<SanitizedStroke> {
+  private items: SanitizedStroke[] = [];
+  private closed = false;
+  private wake: (() => void) | null = null;
+
+  push(stroke: SanitizedStroke) {
+    this.items.push(stroke);
+    this.wake?.();
+  }
+
+  close() {
+    this.closed = true;
+    this.wake?.();
+  }
+
+  async *[Symbol.asyncIterator]() {
+    for (;;) {
+      const next = this.items.shift();
+      if (next) {
+        yield next;
+        continue;
+      }
+      if (this.closed) return;
+      await new Promise<void>((resolve) => (this.wake = resolve));
+      this.wake = null;
+    }
+  }
 }
 
 // ---- API ----
@@ -251,7 +297,8 @@ function headers(): Record<string, string> {
   return h;
 }
 
-async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Fetch from our API; throws ApiError for HTTP errors. */
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(path, { ...init, headers: { ...headers(), ...(init.headers as object) } });
@@ -269,7 +316,50 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (res.status === 401) showPasswordForm();
     throw new ApiError(`Error ${res.status}: ${msg}`, res.status);
   }
-  return (await res.json()) as T;
+  return res;
+}
+
+async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await (await request(path, init)).json()) as T;
+}
+
+type PaintEnd = Extract<PaintEvent, { type: "end" }>;
+
+/**
+ * One paint step: POST /api/paint and read its newline-delimited JSON events.
+ * Calls `onStroke` for each stroke as it arrives; resolves with the end event.
+ */
+async function paintStep(body: PaintRequest, signal: AbortSignal, onStroke: (stroke: unknown) => void): Promise<PaintEnd> {
+  const res = await request("/api/paint", { method: "POST", body: JSON.stringify(body), signal });
+  if (!res.body) throw new ApiError("The server sent no response body.", 0);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffered = "";
+  try {
+    for (;;) {
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        if ((err as Error).name === "AbortError" || signal.aborted) throw err;
+        throw new ApiError("Network error: the connection to the server was lost.", 0);
+      }
+      if (chunk.done) break;
+      buffered += chunk.value;
+      let nl;
+      while ((nl = buffered.indexOf("\n")) >= 0) {
+        const line = buffered.slice(0, nl).trim();
+        buffered = buffered.slice(nl + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line) as PaintEvent;
+        if (ev.type === "stroke") onStroke(ev.stroke);
+        else if (ev.type === "end") return ev;
+        else if (ev.type === "error") throw new ApiError(`Error ${ev.status}: ${ev.error}`, ev.status);
+      }
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  throw new ApiError("The server ended the response before the step was finished.", 0);
 }
 
 function showPasswordForm() {
@@ -298,43 +388,69 @@ async function paintInstruction(instruction: string) {
   let usageOut = 0;
   let error: string | null = null;
   let stopped = false;
+  // The steps of this instruction so far, sent back so each step sees its
+  // earlier plans and strokes (see StepTurn). Only ever appended to.
+  let transcript: StepTurn[] = [];
+  let transcriptBytes = 0;
 
   try {
     for (let step = 1; step <= maxSteps; step++) {
       setStatus(`Painting… step ${step}/${maxSteps} · ${total} strokes`);
+      const image = canvasToBase64Png(canvas, config.gridOverlay);
+      if (transcriptBytes + image.length > MAX_TRANSCRIPT_BYTES) {
+        // Too big to send again: continue in a fresh conversation.
+        transcript = [];
+        transcriptBytes = 0;
+      }
       const body: PaintRequest = {
         instruction,
         previousInstructions,
-        image: canvasToBase64Png(canvas, config.gridOverlay),
+        image,
         step,
         totalStrokesSoFar: total,
+        transcript,
         style,
         medium: mediumSelect.value || undefined,
         paper: paperSelect.value || undefined,
       };
-      const res = await api<PaintResponse>("/api/paint", { method: "POST", body: JSON.stringify(body), signal });
-      usageIn += res.usage.input;
-      usageOut += res.usage.output;
 
-      // The server already sanitized; sanitize again so the client never trusts input blindly.
-      const { strokes } = sanitizeStrokes(res.strokes, {
-        canvasWidth: config.canvasWidth,
-        canvasHeight: config.canvasHeight,
-        maxStrokes: config.maxStrokesPerStep,
-      });
+      // Strokes are drawn while Claude is still writing the next ones.
+      const queue = new StrokeQueue();
+      let received = 0;
+      const response = paintStep(body, signal, (raw) => {
+        // The server already sanitized; sanitize again so the client never trusts input blindly.
+        const [stroke] = sanitizeStrokes([raw], { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight }).strokes;
+        if (!stroke || received >= config.maxStrokesPerStep) return;
+        received++;
+        queue.push(stroke);
+      }).finally(() => queue.close());
       const stepStrokes: SanitizedStroke[] = [];
       record.steps.push(stepStrokes);
-      await animateStrokes(strokes, signal, (n) => {
-        stepStrokes.push(strokes[n - 1]);
+      const drawing = animateStrokes(queue, signal, (n, stroke) => {
+        stepStrokes.push(stroke);
         setStatus(`Painting… step ${step}/${maxSteps} · ${total + n} strokes`);
       });
+      const [drawn, answered] = await Promise.allSettled([drawing, response]);
       total += stepStrokes.length;
+      if (answered.status === "rejected" && stepStrokes.length === 0) record.steps.pop(); // nothing painted in this step
       renderMessages();
+      if (drawn.status === "rejected") throw drawn.reason;
+      if (answered.status === "rejected") throw answered.reason;
       if (signal.aborted) {
         stopped = true;
         break;
       }
-      if (res.done) break;
+      const end = answered.value;
+      usageIn += end.usage.input;
+      usageOut += end.usage.output;
+      if (end.done) break;
+      if (end.turn) {
+        transcript = [...transcript, { image, assistant: end.turn.assistant, strokes: stepStrokes.length, cutOff: end.turn.cutOff }];
+        transcriptBytes += image.length + JSON.stringify(end.turn.assistant).length;
+      } else {
+        transcript = [];
+        transcriptBytes = 0;
+      }
     }
   } catch (err) {
     if ((err as Error).name === "AbortError" || signal.aborted) stopped = true;

@@ -10,3 +10,4 @@ export * from "./paper.js";
 export * from "./noise.js";
 export * from "./effects.js";
 export * from "./mask.js";
+export * from "./json-stream.js";

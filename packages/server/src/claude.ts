@@ -1,5 +1,14 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { findStyle, isMedium, isPaper, sanitizeStrokes, type PaintResponse } from "@vanbot/shared";
+import {
+  findStyle,
+  isMedium,
+  isPaper,
+  JsonObjectScanner,
+  sanitizeStroke,
+  type PaintUsage,
+  type SanitizedStroke,
+  type StepTurn,
+} from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
 import { buildHistoryText, buildInstructionText, buildStylePrompt, buildSystemPrompt } from "./prompt.js";
@@ -48,12 +57,23 @@ export interface PaintArgs {
   imageBase64: string;
   step: number;
   totalStrokesSoFar: number;
+  /** The earlier steps of this instruction's conversation, oldest first. */
+  transcript?: StepTurn[];
   /** Style persona id; unknown or missing ids use DEFAULT_STYLE. */
   style?: string;
   /** Medium the person chose; replaces the style's default (and the model's call-level medium). */
   medium?: string;
   /** Paper the person chose; replaces PAPER_TEXTURE and the style's default. */
   paper?: string;
+}
+
+/** What a step returns after its strokes (`paint()` yields those one by one). */
+export interface PaintResult {
+  done: boolean;
+  usage: PaintUsage;
+  /** Claude's reply for the client's transcript; missing = start a fresh conversation next step. */
+  turn?: { assistant: Record<string, unknown>[]; cutOff: boolean };
+  strokes: number;
 }
 
 export class PaintError extends Error {
@@ -63,6 +83,90 @@ export class PaintError extends Error {
   ) {
     super(message);
   }
+}
+
+/** Content block types the client may send back as Claude's earlier replies. */
+const REPLAYABLE_BLOCKS = new Set(["text", "thinking", "redacted_thinking", "tool_use"]);
+
+/** The id of the `paint` call in an earlier reply, after checking the reply's blocks. */
+function paintCallId(assistant: Record<string, unknown>[]): string {
+  let id: string | undefined;
+  for (const block of assistant) {
+    if (typeof block.type !== "string" || !REPLAYABLE_BLOCKS.has(block.type)) {
+      throw new PaintError(`Invalid request: transcript contains a "${String(block.type)}" block`, 400);
+    }
+    if (block.type === "tool_use") {
+      if (block.name !== PAINT_TOOL_NAME || typeof block.id !== "string" || id !== undefined) {
+        throw new PaintError("Invalid request: transcript replies must contain exactly one paint call", 400);
+      }
+      id = block.id;
+    }
+  }
+  if (id === undefined) throw new PaintError("Invalid request: transcript reply without a paint call", 400);
+  return id;
+}
+
+const pngBlock = (data: string): Anthropic.ImageBlockParam => ({
+  type: "image",
+  source: { type: "base64", media_type: "image/png", data: data.replace(/^data:image\/png;base64,/, "") },
+});
+
+/**
+ * The conversation for one step. The first user message holds the previous
+ * instructions, the canvas and the instruction; each earlier step adds
+ * Claude's reply and a tool result with the next canvas and the step text.
+ * Earlier turns are rebuilt byte for byte the same in every request, so the
+ * conversation only grows (prompt caching, preserved thinking).
+ */
+export function buildMessages(args: PaintArgs, c: ServerConfig): Anthropic.MessageParam[] {
+  const turns = args.transcript ?? [];
+  const step = Math.min(args.step, c.MAX_STEPS_PER_INSTRUCTION);
+  const firstStep = step - turns.length;
+  if (firstStep < 1) throw new PaintError("Invalid request: the transcript is longer than the steps so far", 400);
+  const images = [...turns.map((t) => t.image), args.imageBase64];
+  let total = Math.max(0, args.totalStrokesSoFar - turns.reduce((a, t) => a + t.strokes, 0));
+  const text = (k: number, afterOwnCall: boolean, cutOff?: boolean) =>
+    buildInstructionText({
+      instruction: args.instruction,
+      step: k,
+      maxSteps: c.MAX_STEPS_PER_INSTRUCTION,
+      totalStrokesSoFar: total,
+      planField: c.PLAN_FIELD,
+      afterOwnCall,
+      cutOff,
+    });
+
+  const messages: Anthropic.MessageParam[] = [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: buildHistoryText(args.previousInstructions) },
+        pngBlock(images[0]),
+        { type: "text", text: text(firstStep, false) },
+      ],
+    },
+  ];
+  turns.forEach((turn, i) => {
+    const id = paintCallId(turn.assistant);
+    total += turn.strokes;
+    messages.push({ role: "assistant", content: turn.assistant as unknown as Anthropic.ContentBlockParam[] });
+    messages.push({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: id,
+          content: [pngBlock(images[i + 1]), { type: "text", text: text(firstStep + i + 1, true, turn.cutOff) }],
+        },
+      ],
+    });
+  });
+
+  // Cache the conversation so far: the next step of this instruction reads it.
+  const last = messages[messages.length - 1].content as Anthropic.ContentBlockParam[];
+  const lastBlock = last[last.length - 1] as Anthropic.TextBlockParam | Anthropic.ToolResultBlockParam;
+  lastBlock.cache_control = { type: "ephemeral" };
+  return messages;
 }
 
 export function createPainter(c: ServerConfig) {
@@ -75,22 +179,15 @@ export function createPainter(c: ServerConfig) {
     `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD}`,
   );
 
-  async function paint(args: PaintArgs, signal?: AbortSignal): Promise<PaintResponse> {
+  /**
+   * Paint one step. Yields each stroke (sanitized) as soon as Claude has
+   * written it completely, then returns the step's result. Errors before the
+   * first stroke throw from the first `next()`, so the caller can still
+   * answer with a plain HTTP error.
+   */
+  async function* paint(args: PaintArgs, signal?: AbortSignal): AsyncGenerator<SanitizedStroke, PaintResult, void> {
     const step = Math.min(args.step, c.MAX_STEPS_PER_INSTRUCTION);
-    const content: Anthropic.ContentBlockParam[] = [
-      { type: "text", text: buildHistoryText(args.previousInstructions) },
-      { type: "image", source: { type: "base64", media_type: "image/png", data: args.imageBase64 } },
-      {
-        type: "text",
-        text: buildInstructionText({
-          instruction: args.instruction,
-          step,
-          maxSteps: c.MAX_STEPS_PER_INSTRUCTION,
-          totalStrokesSoFar: args.totalStrokesSoFar,
-          planField: c.PLAN_FIELD,
-        }),
-      },
-    ];
+    const messages = buildMessages(args, c);
 
     // Tools render before the system prompt, so the first breakpoint caches both.
     // The style block gets its own breakpoint, so switching styles still reuses
@@ -102,7 +199,7 @@ export function createPainter(c: ServerConfig) {
     const system: Anthropic.TextBlockParam[] = [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }];
     if (stylePrompt) system.push({ type: "text", text: stylePrompt, cache_control: { type: "ephemeral" } });
 
-    const params: Anthropic.MessageCreateParamsNonStreaming = {
+    const params: Anthropic.MessageStreamParams = {
       model: c.MODEL,
       max_tokens: c.MAX_OUTPUT_TOKENS,
       system,
@@ -110,27 +207,82 @@ export function createPainter(c: ServerConfig) {
       tool_choice: policy.forceTool
         ? { type: "tool", name: PAINT_TOOL_NAME, disable_parallel_tool_use: true }
         : { type: "auto", disable_parallel_tool_use: true },
-      messages: [{ role: "user", content }],
+      messages,
     };
     if (policy.thinking) params.thinking = policy.thinking;
 
-    let message: Anthropic.Message;
+    const tag = `[paint step ${step}/${c.MAX_STEPS_PER_INSTRUCTION} style=${style.id}${messages.length > 1 ? ` turns=${(messages.length - 1) / 2}` : ""}]`;
+
+    // Effect defaults: stroke field → medium chosen by the person → call-level
+    // medium → style persona → "digital"; paper: chosen by the person →
+    // PAPER_TEXTURE → style persona → smooth. Resolved here, so responses and
+    // saved logs carry explicit values. The call-level medium comes before the
+    // strokes in the tool input, so it is known by the time they stream in.
+    let callMedium: string | undefined;
+    const sanitizeOptions = () => ({
+      canvasWidth: c.CANVAS_WIDTH,
+      canvasHeight: c.CANVAS_HEIGHT,
+      defaults: {
+        medium: userMedium ?? (isMedium(callMedium) ? callMedium : style.defaultMedium),
+        texture: style.defaultTexture,
+        paper: userPaper ?? c.PAPER_TEXTURE ?? style.defaultPaper,
+      },
+    });
+    let emitted = 0;
+    let dropped = 0;
+    let truncated = 0;
+    /** Sanitize one stroke from the tool input; null if it is dropped. */
+    const accept = (raw: unknown): SanitizedStroke | null => {
+      const stroke = sanitizeStroke(raw, sanitizeOptions());
+      if (!stroke) dropped++;
+      else if (emitted >= c.MAX_STROKES_PER_STEP) truncated++;
+      else {
+        emitted++;
+        return stroke;
+      }
+      return null;
+    };
+
+    const stream = client.messages.stream(params, { signal });
+    const scanner = new JsonObjectScanner("strokes");
+    let toolIndex = -1;
+    let message: Anthropic.Message | undefined;
     try {
-      message = await client.messages.create(params, { signal });
+      for await (const event of stream) {
+        if (event.type === "content_block_start") {
+          if (toolIndex < 0 && event.content_block.type === "tool_use" && event.content_block.name === PAINT_TOOL_NAME) toolIndex = event.index;
+        } else if (event.type === "content_block_delta" && event.index === toolIndex && event.delta.type === "input_json_delta") {
+          for (const ev of scanner.push(event.delta.partial_json)) {
+            if (ev.type === "field") {
+              if (ev.key === "medium" && typeof ev.value === "string") callMedium = ev.value.trim().toLowerCase();
+            } else if (ev.type === "invalidItem") {
+              dropped++;
+            } else {
+              const stroke = accept(ev.value);
+              if (stroke) yield stroke;
+            }
+          }
+        }
+      }
+      message = await stream.finalMessage();
     } catch (err) {
-      throw toPaintError(err);
+      if (emitted === 0 || err instanceof Anthropic.APIError || err instanceof Anthropic.APIUserAbortError) throw toPaintError(err);
+      // Not an API error, after strokes were painted: the SDK could not parse
+      // the tool input at its end, or the connection dropped. Keep what was
+      // painted and let the next step continue in a fresh conversation.
+      console.warn(`${tag} stream ended early after ${emitted} strokes: ${(err as Error).message}`);
+      return { done: false, usage: { input: 0, output: 0 }, strokes: emitted };
     }
 
     const u = message.usage;
     const usage = { input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens };
-    const tag = `[paint step ${step}/${c.MAX_STEPS_PER_INSTRUCTION} style=${style.id}]`;
     console.log(
       `${tag} stop=${message.stop_reason} tokens in=${u.input_tokens} cache_read=${u.cache_read_input_tokens ?? 0} cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens}`,
     );
 
     if (message.stop_reason === "refusal") {
       const category = message.stop_details?.category ?? "unspecified";
-      console.warn(`${tag} refusal (category: ${category})`);
+      console.warn(`${tag} refusal (category: ${category})${emitted ? ` after ${emitted} strokes` : ""}`);
       throw new PaintError("Claude declined to paint this instruction.", 422);
     }
 
@@ -140,42 +292,49 @@ export function createPainter(c: ServerConfig) {
     if (!toolUse) {
       // Possible with tool_choice auto: treat as zero strokes, done.
       console.warn(`${tag} no paint call in the response; treating as done with 0 strokes`);
-      return { strokes: [], done: true, usage };
+      return { done: true, usage, strokes: 0 };
     }
 
     const input = (toolUse.input ?? {}) as { plan?: unknown; medium?: unknown; strokes?: unknown; done?: unknown };
     if (typeof input.plan === "string" && input.plan.trim()) console.log(`${tag} plan: ${input.plan.trim()}`);
+    if (scanner.length === 0 && Array.isArray(input.strokes)) {
+      // No input deltas were streamed (not expected): use the final input.
+      if (typeof input.medium === "string") callMedium = input.medium.trim().toLowerCase();
+      for (const raw of input.strokes) {
+        const stroke = accept(raw);
+        if (stroke) yield stroke;
+      }
+    }
 
-    // Effect defaults: stroke field → medium chosen by the person → call-level
-    // medium → style persona → "digital"; paper: chosen by the person →
-    // PAPER_TEXTURE → style persona → smooth. Resolved here, so responses and
-    // saved logs carry explicit values.
-    const callMedium = typeof input.medium === "string" ? input.medium.trim().toLowerCase() : undefined;
-    const { strokes, dropped, truncated } = sanitizeStrokes(input.strokes, {
-      canvasWidth: c.CANVAS_WIDTH,
-      canvasHeight: c.CANVAS_HEIGHT,
-      maxStrokes: c.MAX_STROKES_PER_STEP,
-      defaults: {
-        medium: userMedium ?? (isMedium(callMedium) ? callMedium : style.defaultMedium),
-        texture: style.defaultTexture,
-        paper: userPaper ?? c.PAPER_TEXTURE ?? style.defaultPaper,
-      },
-    });
     let done = input.done !== false; // missing/invalid done counts as finished
-    if (message.stop_reason === "max_tokens") {
-      console.warn(`${tag} hit MAX_OUTPUT_TOKENS; the stroke list may be cut off`);
+    const cutOff = message.stop_reason === "max_tokens";
+    if (cutOff) {
+      console.warn(`${tag} hit MAX_OUTPUT_TOKENS; the stroke list was cut off`);
       done = false; // let the next step continue the work
     }
     console.log(
-      `${tag} strokes=${strokes.length}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${done}`,
+      `${tag} strokes=${emitted}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${done}`,
     );
-    return { strokes, done, usage };
+    // The reply goes back verbatim as the next step's transcript entry.
+    const assistant = JSON.parse(JSON.stringify(message.content)) as Record<string, unknown>[];
+    return { done, usage, turn: { assistant, cutOff }, strokes: emitted };
   }
 
   return { paint, policy, systemPrompt, tool };
 }
 
-function toPaintError(err: unknown): PaintError {
+/** Run a whole step and collect its strokes (for scripts). */
+export async function collectPaint(run: AsyncGenerator<SanitizedStroke, PaintResult, void>) {
+  const strokes: SanitizedStroke[] = [];
+  for (;;) {
+    const r = await run.next();
+    if (r.done) return { ...r.value, strokes };
+    strokes.push(r.value);
+  }
+}
+
+export function toPaintError(err: unknown): PaintError {
+  if (err instanceof PaintError) return err;
   if (err instanceof Anthropic.APIUserAbortError) return new PaintError("Request cancelled", 499);
   if (err instanceof Anthropic.AuthenticationError)
     return new PaintError("The server's Anthropic API key is missing or invalid (check ANTHROPIC_API_KEY in .env).", 502);

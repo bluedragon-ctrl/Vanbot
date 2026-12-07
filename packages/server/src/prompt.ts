@@ -102,7 +102,7 @@ The image of the canvas you receive may have a faint grey grid every 100 px, lab
   sections.push(`# Budget and steps
 
 - At most ${maxStrokes} strokes per \`paint\` call; extra strokes are ignored.
-- You get up to ${maxSteps} \`paint\` call${maxSteps === 1 ? "" : "s"} (steps) per instruction. After each call the strokes are painted and, if you set \`done: false\`, you receive the updated canvas and can continue or correct.
+- You get up to ${maxSteps} \`paint\` call${maxSteps === 1 ? "" : "s"} (steps) per instruction. After each call the strokes are painted and, if you set \`done: false\`, you receive the updated canvas as the result of your call (your earlier calls stay in the conversation) and can continue or correct.
 - Set \`done: true\` when the instruction is fulfilled. Set \`done: false\` if more work is needed, or after a first step that painted a new scene or several parts, so you can review the result. In the last step you must finish.${
     maxSteps > 1
       ? "\n- In every step after the first, review the canvas before you paint: find the concrete flaws, then fix only those."
@@ -141,7 +141,12 @@ ${medium}
 The style applies to what you paint now. If the canvas already contains parts in another style, keep them as they are unless the instruction asks you to restyle or repaint them.`;
 }
 
-/** The per-request user message text that follows the canvas image. */
+/**
+ * The text that follows the canvas image of a step: in the first user message
+ * of a conversation, or in the tool result that answers Claude's previous
+ * `paint` call (`afterOwnCall`). It must depend only on its arguments, so the
+ * same step gets the same text in every later request of the conversation.
+ */
 export function buildInstructionText(args: {
   instruction: string;
   step: number;
@@ -149,8 +154,13 @@ export function buildInstructionText(args: {
   totalStrokesSoFar: number;
   /** Whether the `paint` tool has a `plan` field to write the review into. */
   planField?: boolean;
+  /** The text answers Claude's own previous `paint` call (shown above it). */
+  afterOwnCall?: boolean;
+  /** That previous call was cut off at the output token limit. */
+  cutOff?: boolean;
 }): string {
-  const { instruction, step, maxSteps, totalStrokesSoFar, planField } = args;
+  const { instruction, step, maxSteps, totalStrokesSoFar, planField, afterOwnCall, cutOff } = args;
+  const strokes = `${totalStrokesSoFar} stroke${totalStrokesSoFar === 1 ? "" : "s"}`;
   const lines: string[] = [];
   if (step <= 1) {
     lines.push(`Current instruction: ${instruction}`);
@@ -162,14 +172,27 @@ export function buildInstructionText(args: {
       );
     }
   } else {
-    lines.push(`Current instruction (continuing): ${instruction}`);
+    if (afterOwnCall) {
+      lines.push(
+        `Your strokes from the call above are painted. The image above is the canvas now, after ${strokes} for this instruction. This is step ${step} of at most ${maxSteps}.`,
+      );
+      if (cutOff) {
+        lines.push(
+          "Your call above was cut off at the output token limit: only the strokes that arrived complete were painted, so its last strokes are missing. Use fewer, larger strokes from now on.",
+        );
+      }
+    } else {
+      lines.push(`Current instruction (continuing): ${instruction}`);
+      lines.push("");
+      lines.push(
+        `This is step ${step} of at most ${maxSteps}. The image above is the current state after your previous ${strokes} for this instruction.`,
+      );
+    }
     lines.push("");
     lines.push(
-      `This is step ${step} of at most ${maxSteps}. The image above is the current state after your previous ${totalStrokesSoFar} stroke${totalStrokesSoFar === 1 ? "" : "s"} for this instruction.`,
-    );
-    lines.push("");
-    lines.push(
-      "Review first. Look at the image as a critic, compare it with the instruction and list the concrete flaws, worst first:",
+      afterOwnCall
+        ? "Review first. Look at the image as a critic, compare it with the instruction and with your plan above, and list the concrete flaws, worst first:"
+        : "Review first. Look at the image as a critic, compare it with the instruction and list the concrete flaws, worst first:",
     );
     lines.push(
       "- parts of the instruction that are missing or do not read clearly (the subject, the mood, the light);",
