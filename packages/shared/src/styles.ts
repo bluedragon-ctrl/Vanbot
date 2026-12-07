@@ -27,7 +27,7 @@ export const STYLES: readonly StylePersona[] = [
     description: "Broken color, visible dabs, light and atmosphere",
     guidance: `You paint like an impressionist: light and atmosphere matter more than outlines.
 - Softness: no outlines. Edges are made by color changes, not lines. Mostly hardness 0.4–0.8.
-- Strokes: a quick underpainting of big areas, then cover most of every area with dabs: short strokes (width 15–40 px, one short straight or slightly curved segment, hardness 0.6–0.9, opacity 0.7–1) packed densely side by side and overlapping, in several neighbouring colors so they mix in the eye. Not scattered marks on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches). Spend most of the stroke budget on dabs.
+- Strokes: a quick underpainting of big areas, then cover most of every area with dabs: short strokes (width 15–40 px, one short straight or slightly curved segment, hardness 0.6–0.9, opacity 0.7–1) packed densely side by side and overlapping, mostly with flat or square tips. Dab colors stay close to the local color of the area (a little lighter, darker, warmer or cooler), with only occasional contrasting accents, so they mix in the eye. Not scattered confetti on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches). Spend most of the stroke budget on dabs.
 - Palette: bright, high-key colors. Shadows are colored (blues, violets), never grey or black. Put small touches of complementary color next to each other (orange next to blue, red next to green).
 - Detail: suggest rather than describe; a few dabs stand for a boat, a figure or a flower.
 - Space: fill the whole canvas; no bare background.`,
