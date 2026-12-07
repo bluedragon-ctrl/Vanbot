@@ -31,7 +31,7 @@ describe("digital medium", () => {
   });
 });
 
-const MEDIA_UNDER_TEST = ["oil", "dry", "watercolor", "ink", "pastel"] as const;
+const MEDIA_UNDER_TEST = ["oil", "dry", "watercolor", "ink", "pastel", "charcoal", "pencil"] as const;
 const curve = {
   color: "#a03020",
   color2: "#e0c040",
@@ -193,6 +193,48 @@ describe("watercolor", () => {
     const rim = meanAfter(s, [60, 63, 80, 4], 0);
     const middle = meanAfter(s, [60, 95, 80, 10], 0);
     expect(rim).toBeLessThan(middle - 8);
+  });
+});
+
+describe("dry drawing media", () => {
+  /** Share of near-white pixels (paper showing) in a rectangle. */
+  function paperShare(raw: object[], rect: [number, number, number, number]): number {
+    const c = createCanvas(200, 200);
+    const ctx = c.getContext("2d");
+    fillBackground(ctx as never, "#ffffff");
+    const r = createBrushRenderer(factory);
+    for (const s of sanitizeStrokes(raw, { canvasWidth: 200, canvasHeight: 200 }).strokes) r.renderStroke(ctx as never, s);
+    const d = ctx.getImageData(...rect).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 225) n++;
+    return n / (d.length / 4);
+  }
+  const bar = (medium: string, opacity: number, extra: object = {}) => ({
+    medium,
+    color: "#151515",
+    opacity,
+    width: 60,
+    hardness: 0.9,
+    start: [10, 100],
+    segments: [{ end: [190, 100] }],
+    ...extra,
+  });
+
+  it.each(["charcoal", "pencil"])("%s: light pressure lets more paper tooth show than firm pressure", (m) => {
+    const firm = paperShare([bar(m, 1)], [50, 85, 100, 30]);
+    const light = paperShare([bar(m, 0.35)], [50, 85, 100, 30]);
+    expect(firm).toBeLessThan(0.15);
+    expect(light).toBeGreaterThan(firm + 0.05);
+  });
+
+  it("a soft, wide charcoal stroke (a smudge) shows less tooth than a firm mark of the same tone", () => {
+    const mark = paperShare([bar("charcoal", 0.35)], [50, 90, 100, 20]);
+    const smudge = paperShare([bar("charcoal", 0.35, { width: 140, hardness: 0.1 })], [50, 90, 100, 20]);
+    expect(smudge).toBeLessThan(mark);
+  });
+
+  it("other media have no dry tooth", () => {
+    for (const m of ["digital", "oil", "dry", "watercolor", "ink", "pastel"] as const) expect(MEDIUM_PARAMS[m].dryTooth).toBe(0);
   });
 });
 

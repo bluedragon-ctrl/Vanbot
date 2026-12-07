@@ -154,6 +154,10 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 - [x] Impasto (`impasto` per medium: oil 0.5, dry 0.2): height = coverage × bristle density + lumps, shaded by its slope towards an upper-left light; scales with `texture` and `load`, fades on brushes wider than ~200 px. *Oil ~15% slower.* Watercolor, ink and digital without `wet` are pixel-identical to before.
 - [ ] Subagent check: does the model use `wet` sensibly (watercolor sky / reflections)? Also check the Medium menu: a style painted in a chosen medium (e.g. impressionist in watercolor) should still read well.
 
+### Dry drawing media
+- [x] `charcoal` and `pencil` media with a `dryTooth` effect (pigment only on the paper's peaks; light pressure, i.e. low coverage or opacity, leaves the valleys white; soft wide strokes are smudges with less tooth). Charcoal uses a coarse tooth on smooth paper, pencil a fine one. "Pencil sketch" and "Charcoal drawing" personas (cold paper); prompt line on hatching and smudging.
+- [ ] Subagent check: does the model hatch and smudge sensibly with the new personas?
+
 ### Phase 4: ideas (not started)
 
 | Idea | What it looks like | Implementation sketch | Open points |
