@@ -1,4 +1,6 @@
 import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
+import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp } from "./effects.js";
+import type { MediumParams } from "./media.js";
 import { computeStamps } from "./sampling.js";
 import type { BrushShape, SanitizedStroke } from "./schema.js";
 
@@ -125,9 +127,33 @@ export interface BrushRenderer {
   getTip(stroke: TipParams, size: number): BrushTip;
 }
 
+/** A tiny LRU map. */
+function lru<V>(size: number) {
+  const m = new Map<string, V>();
+  return (key: string, make: () => V): V => {
+    let v = m.get(key);
+    if (v !== undefined) {
+      m.delete(key);
+    } else {
+      v = make();
+      if (m.size >= size) m.delete(m.keys().next().value!);
+    }
+    m.set(key, v);
+    return v;
+  };
+}
+
 /** Create a brush renderer with its own tip cache. */
 export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): BrushRenderer {
   const tipCache = new Map<string, BrushTip>();
+  // Per-stroke caches for textured media: animation re-renders the same
+  // stroke every frame with a growing `progress`.
+  const bristleCache = lru<CanvasLike>(16);
+  const stampCache = lru<EffectStamp[]>(16);
+  const bristles = (s: SanitizedStroke, P: MediumParams, seed: number) =>
+    bristleCache(`${seed}|${s.medium}|${s.texture}`, () => renderBristleTexture(factory, s, P, seed));
+  const effStamps = (s: SanitizedStroke, P: MediumParams, seed: number) =>
+    stampCache(`${seed}|${s.medium}|${s.texture}|${s.load}`, () => effectStamps(s, P, seed));
 
   const getTip = (p: TipParams, size: number): BrushTip => {
     const key = `${p.shape}|${p.aspect.toFixed(3)}|${p.angle.toFixed(1)}|${p.hardness.toFixed(3)}|${size}`;
@@ -144,6 +170,12 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
 
   const renderStroke = (ctx: Context2DLike, stroke: SanitizedStroke, progress = 1) => {
     if (stroke.opacity <= 0 || !(progress > 0)) return;
+    if (stroke.medium && stroke.medium !== "digital") {
+      const maxW = Math.max(stroke.width, stroke.widthEnd);
+      const tip = getTip(stroke, Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW))));
+      renderTexturedStroke(ctx, stroke, progress, { factory, tip, bristles, stamps: effStamps });
+      return;
+    }
     const allStamps = computeStamps(stroke);
     const stamps =
       progress >= 1 ? allStamps : allStamps.slice(0, Math.max(1, Math.ceil(allStamps.length * progress)));

@@ -5,6 +5,7 @@ import {
   type SanitizedSegment,
   type SanitizedStroke,
 } from "./schema.js";
+import { DEFAULT_MEDIUM, isMedium, MEDIUM_PARAMS, type Medium } from "./media.js";
 
 export interface SanitizeOptions {
   canvasWidth: number;
@@ -13,6 +14,12 @@ export interface SanitizeOptions {
   maxStrokes?: number;
   /** How far outside the canvas points may lie. Default: 5% of the larger side. */
   margin?: number;
+  /**
+   * Defaults for effect fields the stroke does not set (e.g. a call-level
+   * medium or the style persona's). Unset: the medium's preset defaults,
+   * and medium "digital".
+   */
+  defaults?: { medium?: Medium; texture?: number; load?: number };
 }
 
 export interface SanitizeResult {
@@ -75,7 +82,10 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
     return out;
   });
 
-  return {
+  const given = s.medium?.trim().toLowerCase();
+  const medium: Medium = isMedium(given) ? given : (opts.defaults?.medium ?? DEFAULT_MEDIUM);
+  const preset = MEDIUM_PARAMS[medium];
+  const out: SanitizedStroke = {
     shape,
     color: normalizeColor(s.color),
     opacity: clamp(s.opacity ?? 1, 0, 1),
@@ -86,7 +96,13 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
     hardness: clamp(s.hardness ?? 1, 0, 1),
     start: pt(s.start),
     segments,
+    medium,
+    load: clamp(s.load ?? opts.defaults?.load ?? preset.load, 0, 1),
+    texture: clamp(s.texture ?? opts.defaults?.texture ?? preset.texture, 0, 1),
   };
+  if (s.color2) out.color2 = normalizeColor(s.color2);
+  if (s.seed !== undefined) out.seed = Math.round(clamp(s.seed, -2147483648, 2147483647));
+  return out;
 }
 
 /**

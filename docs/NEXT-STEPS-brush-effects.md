@@ -130,16 +130,16 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 - [ ] Impressionist: dabs staggered and overlapping, densest where the subject is; refine in step 2 instead of repainting the base.
 
 ### Phase 1: paint feel (main work)
-- [ ] `shared/src/noise.ts` (seeded PRNG + noise) + tests.
-- [ ] `shared/src/media.ts` presets table; schema + sanitize for `medium`, `load`, `texture`, `color2` (defaults → today's output).
-- [ ] Brush engine: pressure ramp, paint load/dry-out, bristle mask, position/width jitter, edge noise, colour variation and `color2`. Must still respect `progress`.
-- [ ] Unit tests: `digital` output unchanged (pixel-compare a few strokes against current engine), determinism (same stroke → same pixels twice), progress = prefix.
-- [ ] `paint` tool schema (server) + call-level `medium`; server resolves defaults (stroke → call → persona → digital) before responding.
-- [ ] `styles.ts` `defaultMedium` per persona; prompt sections.
-- [ ] `/test.html`: medium dropdown + `load`/`texture`/`color2` controls, to tune presets visually.
-- [ ] Re-render `examples/sonnet-tests/` with persona media (override medium in the render tool, e.g. `--medium oil`), side-by-side before/after.
-- [ ] Check animation performance at Slow/Normal draw speed with large strokes (target: < ~20 ms per frame for a 1000 px wash); cache if needed.
-- [ ] README: stroke format, media, design notes.
+- [x] `shared/src/noise.ts` (seeded PRNG + noise) + tests.
+- [x] `shared/src/media.ts` presets table; schema + sanitize for `medium`, `load`, `texture`, `color2` (defaults → today's output).
+- [x] Brush engine: pressure ramp, paint load/dry-out, bristle mask, position/width jitter, edge noise, colour variation and `color2`. Must still respect `progress`.
+- [x] Unit tests: `digital` output unchanged (pixel-compare a few strokes against current engine), determinism (same stroke → same pixels twice), progress = prefix.
+- [x] `paint` tool schema (server) + call-level `medium`; server resolves defaults (stroke → call → persona → digital) before responding.
+- [x] `styles.ts` `defaultMedium` per persona; prompt sections.
+- [x] `/test.html`: medium dropdown + `load`/`texture`/`color2` controls, to tune presets visually.
+- [x] Re-render `examples/sonnet-tests/` with persona media (override medium in the render tool, e.g. `--medium oil`), side-by-side before/after.
+- [ ] Check animation performance at Slow/Normal draw speed with large strokes (target: < ~20 ms per frame for a 1000 px wash); cache if needed. *Measured: ordinary strokes ~8 ms (digital ~3 ms); a 1000 px wash ~120 ms vs ~88 ms digital, so the target is missed by the pre-existing stamp pass too. Effect stamps and bristle textures are cached per stroke; next: reduced-resolution mask for huge strokes.*
+- [x] README: stroke format, media, design notes.
 
 ### Phase 2: watercolor and paper
 - [ ] `blend: multiply` compositing, edge darkening, granulation, irregular spread.

@@ -65,6 +65,11 @@ export function pathLength(stroke: Pick<SanitizedStroke, "start" | "segments">):
   return pts[pts.length - 1].d;
 }
 
+/** A stamp with its arc-length distance `d` from the start of the path. */
+export interface PathStamp extends Stamp {
+  d: number;
+}
+
 /**
  * Compute the stamp positions of a stroke at even arc-length spacing
  * (see `stampSpacing`), with the brush width interpolated
@@ -74,23 +79,30 @@ export function pathLength(stroke: Pick<SanitizedStroke, "start" | "segments">):
 export function computeStamps(
   stroke: Pick<SanitizedStroke, "start" | "segments" | "width" | "widthEnd"> & { aspect?: number },
 ): Stamp[] {
+  return sampleStamps(stroke).stamps.map(({ x, y, width }) => ({ x, y, width }));
+}
+
+/** Like `computeStamps`, but also returns each stamp's distance along the path and the path length. */
+export function sampleStamps(
+  stroke: Pick<SanitizedStroke, "start" | "segments" | "width" | "widthEnd"> & { aspect?: number },
+): { stamps: PathStamp[]; length: number } {
   const aspect = stroke.aspect ?? 1;
   const pts = flattenPath(stroke.start, stroke.segments);
   const total = pts[pts.length - 1].d;
   const widthAt = (d: number) =>
     total > 0 ? stroke.width + (stroke.widthEnd - stroke.width) * (d / total) : stroke.width;
 
-  if (total < 1e-6) return [{ x: pts[0].x, y: pts[0].y, width: stroke.width }];
+  if (total < 1e-6) return { stamps: [{ x: pts[0].x, y: pts[0].y, width: stroke.width, d: 0 }], length: 0 };
 
-  const stamps: Stamp[] = [];
+  const stamps: PathStamp[] = [];
   let i = 0; // index of the polyline segment containing distance d
-  const at = (d: number): Stamp => {
+  const at = (d: number): PathStamp => {
     while (i < pts.length - 2 && pts[i + 1].d < d) i++;
     const a = pts[i];
     const b = pts[i + 1];
     const span = b.d - a.d;
     const f = span > 0 ? (d - a.d) / span : 0;
-    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, width: widthAt(d) };
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, width: widthAt(d), d };
   };
 
   let d = 0;
@@ -102,5 +114,5 @@ export function computeStamps(
   }
   // Make sure the stroke reaches its end point.
   if (total - lastD > 0.25) stamps.push(at(total));
-  return stamps;
+  return { stamps, length: total };
 }

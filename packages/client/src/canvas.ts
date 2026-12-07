@@ -5,6 +5,10 @@ export const browserCanvasFactory: CanvasFactory = (width, height) => {
   const c = document.createElement("canvas");
   c.width = width;
   c.height = height;
+  // The engine reads its layers back with getImageData every stroke (and every
+  // animation frame): keep them CPU-backed instead of paying for GPU readbacks.
+  // Later getContext("2d") calls return this same context.
+  c.getContext("2d", { willReadFrequently: true });
   return c as unknown as CanvasLike;
 };
 

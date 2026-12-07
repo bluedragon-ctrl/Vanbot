@@ -2,7 +2,11 @@
  * Headless renderer: renders stroke files with the real brush engine
  * (@vanbot/shared) in Node, without a browser or the API.
  *
- * Usage: npm run render -- <outPrefix> <strokes1.json> [strokes2.json ...]
+ * Usage: npm run render -- [options] <outPrefix> <strokes1.json> [strokes2.json ...]
+ * Options (defaults for strokes that do not set the field themselves, like the
+ * server's resolution): --style <id> (the persona's medium and texture),
+ * --medium <name>, --texture <0..1>, --load <0..1>.
+ * --force-medium <name> overrides the medium of every stroke.
  * Each file is a stroke array, a paint tool input ({ plan, strokes, done })
  * or a saved log ({ strokes }). Files are painted in order on one canvas.
  * Writes <outPrefix>.png (clean) and <outPrefix>-grid.png (with the 100 px
@@ -10,25 +14,51 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
-import { fillBackground, renderStrokes, sanitizeStrokes, type CanvasFactory } from "@vanbot/shared";
+import { parseArgs } from "node:util";
+import { fillBackground, findStyle, isMedium, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
 
 const W = Number(process.env.CANVAS_WIDTH ?? 1024);
 const H = Number(process.env.CANVAS_HEIGHT ?? 1024);
 const BG = process.env.BACKGROUND_COLOR ?? "#ffffff";
 const factory = ((w: number, h: number) => createCanvas(w, h)) as unknown as CanvasFactory;
 
-const [out, ...files] = process.argv.slice(2);
+const { values: opt, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    style: { type: "string" },
+    medium: { type: "string" },
+    "force-medium": { type: "string" },
+    texture: { type: "string" },
+    load: { type: "string" },
+  },
+});
+const [out, ...files] = positionals;
 if (!out || files.length === 0) {
-  console.error("usage: render-strokes <outPrefix> <strokes.json> [...]");
+  console.error("usage: render-strokes [--style id] [--medium m] [--force-medium m] [--texture t] [--load l] <outPrefix> <strokes.json> [...]");
   process.exit(1);
 }
+const style = opt.style ? findStyle(opt.style) : undefined;
+if (opt.style && !style) throw new Error(`unknown style ${opt.style}`);
+for (const m of [opt.medium, opt["force-medium"]]) if (m && !isMedium(m)) throw new Error(`unknown medium ${m}`);
+const defaults = {
+  medium: (opt.medium as Medium | undefined) ?? style?.defaultMedium,
+  texture: opt.texture !== undefined ? Number(opt.texture) : style?.defaultTexture,
+  load: opt.load !== undefined ? Number(opt.load) : undefined,
+};
 const canvas = createCanvas(W, H);
 const ctx = canvas.getContext("2d");
 fillBackground(ctx as never, BG);
 for (const f of files) {
   let raw = JSON.parse(readFileSync(f, "utf8"));
+  // A paint tool input may carry a call-level medium.
+  const callMedium = !Array.isArray(raw) && isMedium(raw.medium) ? raw.medium : undefined;
   if (!Array.isArray(raw)) raw = raw.strokes;
-  const r = sanitizeStrokes(raw, { canvasWidth: W, canvasHeight: H });
+  if (opt["force-medium"]) raw = raw.map((s: object) => ({ ...s, medium: opt["force-medium"] }));
+  const r = sanitizeStrokes(raw, {
+    canvasWidth: W,
+    canvasHeight: H,
+    defaults: { ...defaults, medium: callMedium ?? defaults.medium },
+  });
   console.log(`${f}: ${r.strokes.length} strokes, dropped ${r.dropped}`);
   renderStrokes(ctx as never, r.strokes, factory);
 }

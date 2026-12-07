@@ -86,6 +86,9 @@ describe("sanitizing", () => {
       hardness: 1,
       start: [1, 2],
       segments: [],
+      medium: "digital",
+      load: 1,
+      texture: 0.5,
     });
     expect(sanitizeStroke({ shape: "flat", color: "#000000", width: 5, start: [0, 0] }, opts)!.aspect).toBe(0.25);
     expect(sanitizeStroke({ shape: "ellipse", color: "#000000", width: 5, start: [0, 0] }, opts)!.aspect).toBe(0.5);
@@ -207,6 +210,7 @@ function fakeCanvas() {
     createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
     getImageData: (_x, _y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
     putImageData() {},
+    setTransform() {},
   });
   const factory: CanvasFactory = (width, height) => {
     const index = layerDraws.push(0) - 1;
