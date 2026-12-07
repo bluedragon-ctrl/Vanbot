@@ -1,6 +1,7 @@
-import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
+import type { CanvasFactory, CanvasLike, Context2DLike, ImageDataLike } from "./canvas-types.js";
 import { MEDIUM_PARAMS, type MediumParams } from "./media.js";
 import { fbm1D, hashString, mulberry32, noiseTile, valueNoise1D } from "./noise.js";
+import { renderCoverage } from "./mask.js";
 import { PAPER_PARAMS, paperTile } from "./paper.js";
 import { sampleStamps, stampSpacing } from "./sampling.js";
 import type { SanitizedStroke } from "./schema.js";
@@ -387,8 +388,22 @@ export function renderBristleTexture(factory: CanvasFactory, stroke: SanitizedSt
 /** Shading per unit of paint-surface slope (impasto). */
 const IMPASTO_GAIN = 3;
 
-/** ln(v / 255) for v = 0..255 (v = 0 treated as 1). */
-const LN255 = Float64Array.from({ length: 256 }, (_, v) => Math.log(Math.max(1, v) / 255));
+/** Pigment density range and resolution of the density table. */
+const RHO_MIN = 0.3;
+const RHO_MAX = 4.3;
+const RHO_STEPS = 64;
+let rhoT: Float32Array | null = null;
+/** 255·(v/255)^ρ for ρ = RHO_MIN + row / RHO_STEPS, v = 0..255 (row-major, 256 per row). */
+function rhoTable(): Float32Array {
+  if (rhoT) return rhoT;
+  const rows = Math.round((RHO_MAX - RHO_MIN) * RHO_STEPS) + 1;
+  rhoT = new Float32Array(rows * 256);
+  for (let k = 0; k < rows; k++) {
+    const rho = RHO_MIN + k / RHO_STEPS;
+    for (let v = 0; v < 256; v++) rhoT[k * 256 + v] = 255 * Math.pow(v / 255, rho);
+  }
+  return rhoT;
+}
 
 /** Shared canvas-fixed noise tiles (fine grain, mid-size edge noise, large blotches). */
 const tiles = () => ({
@@ -408,18 +423,27 @@ export interface WetMap {
   width: number;
   height: number;
   data: Uint8Array;
+  /** Bumped whenever the map changes (cached frames depend on it). */
+  version?: number;
 }
 
 export interface TexturedRenderDeps {
   factory: CanvasFactory;
-  /** Coverage tip mask (grey on black) for the stroke at a reference size. */
+  /** Coverage tip mask (grey on black) for the stroke at a reference size (the brush size / scale). */
   tip: { canvas: CanvasLike; size: number };
+  /** Mask resolution divisor (maskScale); 1 = full resolution. */
+  scale?: number;
   /** Cached bristle texture for the stroke. */
   bristles: (stroke: SanitizedStroke, P: MediumParams, seed: number) => CanvasLike;
   /** Cached effect stamps for the stroke. */
   stamps: (stroke: SanitizedStroke, P: MediumParams, seed: number, bounds?: CanvasBounds) => EffectStamp[];
   /** Wetness of the current step; omitted = no wet-in-wet (everything dry). */
   wet?: WetMap;
+  /**
+   * Animation cache of a stroke (for this canvas size and wet map version),
+   * created if `create`; omitted = every frame is painted from scratch.
+   */
+  reveal?: (stroke: SanitizedStroke, W: number, H: number, create: boolean) => RevealCache | undefined;
 }
 
 function parseHex(color: string): [number, number, number] {
@@ -518,58 +542,244 @@ export function whiteCover(color: string): number {
 export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke, progress: number, deps: TexturedRenderDeps): void {
   const P = MEDIUM_PARAMS[stroke.medium];
   const seed = strokeSeed(stroke);
-  const all = deps.stamps(stroke, P, seed, { width: ctx.canvas.width, height: ctx.canvas.height });
-  const n = progress >= 1 ? all.length : Math.max(1, Math.ceil(all.length * progress));
-  const tip = deps.tip;
-
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
-  const ts = textureScale(stroke.texture);
-  const w0 = Math.max(stroke.width, stroke.widthEnd);
-  // Wandering edge: up to this many px in or out (the layer grows by it).
-  const spreadA = P.spread > 0 ? Math.min(18, P.spread * ts * w0) : 0;
-  // Wet-in-wet: the paint bleeds up to ~this far into wet paint around it.
-  const wetMap = deps.wet && deps.wet.width === ctx.canvas.width && deps.wet.height === ctx.canvas.height ? deps.wet : null;
-  const wetIn = stroke.wet && wetMap ? wetMap : null;
-  const bleed = wetIn ? Math.min(40, Math.max(8, 5 + 0.35 * w0)) : 0;
-  const reach = spreadA + bleed;
-  const pad = reach > 0.5 ? Math.ceil(reach) + 1 : 0;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const all = deps.stamps(stroke, P, seed, { width: W, height: H });
+  const wet = deps.wet && deps.wet.width === W && deps.wet.height === H ? deps.wet : undefined;
+  if (progress >= 1 || !deps.reveal) {
+    const n = progress >= 1 ? all.length : Math.max(1, Math.ceil(all.length * progress));
+    // The finished stroke may already be painted (cached by the animation's frames).
+    const cached = progress >= 1 ? deps.reveal?.(stroke, W, H, false) : undefined;
+    const L = cached?.full !== undefined ? cached.full : paintLayer(W, H, stroke, n, all, P, seed, deps);
+    if (!L) return;
+    compositeLayer(ctx, stroke, P, L.layer, L);
+    if (L.wet && wet) commitWet(wet, L);
+    return;
+  }
+  revealFrame(ctx, stroke, P, all, Math.max(1, Math.ceil(all.length * progress)), seed, deps);
+}
+
+/** A stroke painted on its own layer, ready to composite. */
+interface PaintedLayer {
+  layer: CanvasLike;
+  bx: number;
+  by: number;
+  bw: number;
+  bh: number;
+  /** How far paint may reach beyond the stamps (spread, bleed), px. */
+  pad: number;
+  /** Wetness this stroke leaves on the paper (bw×bh), or null. */
+  wet: Uint8Array | null;
+}
+
+/** Stamp rectangles (canvas px) of the first n stamps, for a tip mask of `tip.size` px brush width. */
+function stampRects(all: EffectStamp[], n: number, tip: { canvas: CanvasLike; size: number }) {
   const rects: { x: number; y: number; w: number; h: number }[] = new Array(n);
   for (let i = 0; i < n; i++) {
     const s = all[i];
     const k = s.width / tip.size;
     const w = tip.canvas.width * k;
     const h = tip.canvas.height * k;
-    const x = s.x - w / 2;
-    const y = s.y - h / 2;
-    if (x < x0) x0 = x;
-    if (y < y0) y0 = y;
-    if (x + w > x1) x1 = x + w;
-    if (y + h > y1) y1 = y + h;
-    rects[i] = { x, y, w, h };
+    rects[i] = { x: s.x - w / 2, y: s.y - h / 2, w, h };
+  }
+  return rects;
+}
+
+function compositeLayer(ctx: Context2DLike, stroke: SanitizedStroke, P: MediumParams, layer: CanvasLike, b: { bx: number; by: number; bw: number; bh: number }) {
+  const { bx, by, bw, bh } = b;
+  ctx.save();
+  if (P.blend === "multiply") {
+    // A glaze, except for the share of near-white paint that covers.
+    const cover = whiteCover(stroke.color);
+    if (cover < 1) {
+      ctx.globalAlpha = stroke.opacity * (1 - cover);
+      ctx.globalCompositeOperation = "multiply";
+      ctx.drawImage(layer, bx, by, bw, bh);
+    }
+    if (cover > 0) {
+      ctx.globalAlpha = stroke.opacity * cover;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(layer, bx, by, bw, bh);
+    }
+  } else {
+    ctx.globalAlpha = stroke.opacity;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(layer, bx, by, bw, bh);
+  }
+  ctx.restore();
+}
+
+function commitWet(map: WetMap, L: PaintedLayer) {
+  const w = L.wet!;
+  for (let py = 0; py < L.bh; py++) {
+    const row = (L.by + py) * map.width + L.bx;
+    for (let px = 0; px < L.bw; px++) {
+      const v = w[py * L.bw + px];
+      if (v > map.data[row + px]) map.data[row + px] = v;
+    }
+  }
+  map.version = (map.version ?? 0) + 1;
+}
+
+/**
+ * Animation frames (progress < 1): the finished stroke is painted once and
+ * cached, and each frame reveals it through the coverage of the stamps so far
+ * (drawn incrementally at reduced resolution, dilated by the layer's pad so
+ * spread and bleed show too). Everything behind the moving front already looks
+ * as it will when the stroke is done, and a frame costs little more than
+ * compositing the layer, however big the brush.
+ */
+function revealFrame(
+  ctx: Context2DLike,
+  stroke: SanitizedStroke,
+  P: MediumParams,
+  all: EffectStamp[],
+  n: number,
+  seed: number,
+  deps: TexturedRenderDeps,
+) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  const rc = deps.reveal!(stroke, W, H, true)!;
+  if (rc.full === undefined) rc.full = paintLayer(W, H, stroke, all.length, all, P, seed, deps);
+  const L = rc.full;
+  if (!L) return;
+  const f = deps.factory;
+  if (!rc.pre) {
+    const rs = Math.max(1, deps.scale ?? 1);
+    const sw = Math.ceil(L.bw / rs);
+    const sh = Math.ceil(L.bh / rs);
+    const rects = stampRects(all, all.length, deps.tip).map((r) => ({
+      x: (r.x - L.pad - L.bx) / rs,
+      y: (r.y - L.pad - L.by) / rs,
+      w: (r.w + 2 * L.pad) / rs,
+      h: (r.h + 2 * L.pad) / rs,
+    }));
+    const mk = () => {
+      const c = f(sw, sh);
+      const x = c.getContext("2d");
+      if (!x) throw new Error("canvas factory returned a canvas without a 2d context");
+      x.fillStyle = "#000000";
+      x.fillRect(0, 0, sw, sh);
+      x.imageSmoothingEnabled = true;
+      x.globalCompositeOperation = "lighten";
+      return { c, x };
+    };
+    const full = mk();
+    for (const r of rects) full.x.drawImage(deps.tip.canvas, r.x, r.y, r.w, r.h);
+    const fullMask = full.x.getImageData(0, 0, sw, sh).data;
+    const pre = mk();
+    const ratio = f(sw, sh);
+    const ratioCtx = ratio.getContext("2d")!;
+    const frame = f(L.bw, L.bh);
+    const frameCtx = frame.getContext("2d")!;
+    frameCtx.imageSmoothingEnabled = true;
+    rc.pre = { rs, sw, sh, rects, fullMask, pre: pre.c, preCtx: pre.x, drawn: 0, ratio, ratioCtx, ratioImg: ratioCtx.createImageData(sw, sh), frame, frameCtx };
+  }
+  const R = rc.pre;
+  if (n < R.drawn) {
+    R.preCtx.globalCompositeOperation = "source-over";
+    R.preCtx.fillRect(0, 0, R.sw, R.sh);
+    R.preCtx.globalCompositeOperation = "lighten";
+    R.drawn = 0;
+  }
+  for (let i = R.drawn; i < n; i++) {
+    const r = R.rects[i];
+    R.preCtx.drawImage(deps.tip.canvas, r.x, r.y, r.w, r.h);
+  }
+  R.drawn = n;
+  // Reveal = prefix coverage / full coverage (1 wherever the stroke has no paint, so its edges stay sharp).
+  const pd = R.preCtx.getImageData(0, 0, R.sw, R.sh).data;
+  const rd = R.ratioImg.data;
+  const fm = R.fullMask;
+  for (let i = 0; i < pd.length; i += 4) {
+    const fv = fm[i];
+    rd[i + 3] = fv === 0 ? 255 : Math.min(255, Math.round((255 * pd[i]) / fv));
+  }
+  R.ratioCtx.putImageData(R.ratioImg, 0, 0);
+  const fc = R.frameCtx;
+  fc.globalCompositeOperation = "copy";
+  fc.drawImage(L.layer, 0, 0, L.bw, L.bh);
+  fc.globalCompositeOperation = "destination-in";
+  fc.drawImage(R.ratio, 0, 0, R.sw * R.rs, R.sh * R.rs);
+  fc.globalCompositeOperation = "source-over";
+  compositeLayer(ctx, stroke, P, R.frame, L);
+}
+
+/** Per-stroke animation cache (see revealFrame); owned by the renderer. */
+export interface RevealCache {
+  full?: PaintedLayer | null;
+  pre?: {
+    rs: number;
+    sw: number;
+    sh: number;
+    rects: { x: number; y: number; w: number; h: number }[];
+    fullMask: Uint8ClampedArray;
+    pre: CanvasLike;
+    preCtx: Context2DLike;
+    drawn: number;
+    ratio: CanvasLike;
+    ratioCtx: Context2DLike;
+    ratioImg: ImageDataLike;
+    frame: CanvasLike;
+    frameCtx: Context2DLike;
+  };
+}
+
+/** Paint the first n stamps of a stroke onto a layer of its own (all effects, not composited). */
+function paintLayer(
+  W: number,
+  H: number,
+  stroke: SanitizedStroke,
+  n: number,
+  all: EffectStamp[],
+  P: MediumParams,
+  seed: number,
+  deps: TexturedRenderDeps,
+): PaintedLayer | null {
+  const tip = deps.tip;
+  const ts = textureScale(stroke.texture);
+  const w0 = Math.max(stroke.width, stroke.widthEnd);
+  // Wandering edge: up to this many px in or out (the layer grows by it).
+  const spreadA = P.spread > 0 ? Math.min(18, P.spread * ts * w0) : 0;
+  // Wet-in-wet: the paint bleeds up to ~this far into wet paint around it.
+  const wetMap = deps.wet && deps.wet.width === W && deps.wet.height === H ? deps.wet : null;
+  const wetIn = stroke.wet && wetMap ? wetMap : null;
+  const bleed = wetIn ? Math.min(40, Math.max(8, 5 + 0.35 * w0)) : 0;
+  const reach = spreadA + bleed;
+  const pad = reach > 0.5 ? Math.ceil(reach) + 1 : 0;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const rects = stampRects(all, n, tip);
+  for (const r of rects) {
+    if (r.x < x0) x0 = r.x;
+    if (r.y < y0) y0 = r.y;
+    if (r.x + r.w > x1) x1 = r.x + r.w;
+    if (r.y + r.h > y1) y1 = r.y + r.h;
   }
   const bx = Math.max(0, Math.floor(x0) - pad);
   const by = Math.max(0, Math.floor(y0) - pad);
   const bw = Math.min(W, Math.ceil(x1) + pad) - bx;
   const bh = Math.min(H, Math.ceil(y1) + pad) - by;
-  if (bw <= 0 || bh <= 0) return;
+  if (bw <= 0 || bh <= 0) return null;
 
-  // 1. Coverage mask (max of all stamps).
-  const layer = deps.factory(bw, bh);
-  const lctx = layer.getContext("2d");
-  if (!lctx) throw new Error("canvas factory returned a canvas without a 2d context");
-  lctx.fillStyle = "#000000";
-  lctx.fillRect(0, 0, bw, bh);
-  lctx.globalCompositeOperation = "lighten";
-  lctx.imageSmoothingEnabled = true;
-  for (const r of rects) lctx.drawImage(tip.canvas, r.x - bx, r.y - by, r.w, r.h);
-  const cov = lctx.getImageData(0, 0, bw, bh);
+  // 1. Coverage mask (max of all stamps), reduced resolution for big brushes.
+  const scale = deps.scale ?? 1;
+  for (const r of rects) {
+    r.x -= bx;
+    r.y -= by;
+  }
+  const { layer, ctx: lctx, img: cov } = renderCoverage(deps.factory, tip.canvas, rects, bw, bh, scale, stroke);
   const cd0 = cov.data;
 
   // 2. Bristle layer: strips rotated to the path, latest stamp on top.
   const tex = deps.bristles(stroke, P, seed);
-  const blayer = deps.factory(bw, bh);
+  // Big brushes: drawn at reduced resolution too, but never coarser than
+  // ~2.5 px per bristle (bristles are about sqrt(30 w) / P.bristles px wide).
+  const bristleW = Math.sqrt(30 * w0) / Math.max(1, P.bristles);
+  const bs = Math.max(1, Math.min(scale, Math.floor(bristleW / 2.5)));
+  const bsw = Math.ceil(bw / bs);
+  const bsh = Math.ceil(bh / bs);
+  const blayer = deps.factory(bsw, bsh);
   const bctx = blayer.getContext("2d");
   if (!bctx) throw new Error("canvas factory returned a canvas without a 2d context");
   bctx.imageSmoothingEnabled = true;
@@ -577,9 +787,9 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   for (let i = 0; i < n; i++) {
     const s = all[i];
     const across = s.across;
-    const c = Math.cos(s.dir);
-    const sn = Math.sin(s.dir);
-    bctx.setTransform(c, sn, -sn, c, s.x - bx, s.y - by);
+    const c = Math.cos(s.dir) / bs;
+    const sn = Math.sin(s.dir) / bs;
+    bctx.setTransform(c, sn, -sn, c, (s.x - bx) / bs, (s.y - by) / bs);
     const col = s.level * LEVEL_COLS;
     // Caps (first / last stamp, sharp turns): an opaque extension, then the feathered strip.
     if (s.back > s.half) bctx.drawImage(tex, col + 2, 0, LEVEL_COLS - 4, texH, -s.back, -across / 2, s.back, across);
@@ -587,7 +797,15 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
     bctx.drawImage(tex, col, 0, LEVEL_COLS, texH, -s.half, -across / 2, 2 * s.half, across);
   }
   bctx.setTransform(1, 0, 0, 1, 0, 0);
-  const bri = bctx.getImageData(0, 0, bw, bh).data;
+  let bri: Uint8ClampedArray;
+  if (bs > 1) {
+    const full = deps.factory(bw, bh);
+    const fctx = full.getContext("2d");
+    if (!fctx) throw new Error("canvas factory returned a canvas without a 2d context");
+    fctx.imageSmoothingEnabled = true;
+    fctx.drawImage(blayer, 0, 0, bsw * bs, bsh * bs);
+    bri = fctx.getImageData(0, 0, bw, bh).data;
+  } else bri = bctx.getImageData(0, 0, bw, bh).data;
 
   // 3. Per pixel: colour and alpha.
   const edge = Math.min(1, P.edgeNoise * ts);
@@ -620,7 +838,7 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   const blurWet = wetIn ? blurMask(cov.data, bw, bh, bleed) : null;
   const spw = wetIn ? spreadTiles() : null;
   // A finished watercolor or wet stroke leaves the paper wet for the rest of the step.
-  const wetOut = wetMap && n === all.length && (P.blend === "multiply" || stroke.wet) ? wetMap : null;
+  const wetOut = wetMap && n === all.length && (P.blend === "multiply" || stroke.wet) ? new Uint8Array(bw * bh) : null;
 
   // Impasto: a height field (coverage × bristle density + lumps), lit from the upper left.
   // Big brushes (background washes) lay paint thin.
@@ -739,12 +957,13 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
       if (blurred) rho += edgeDk * 3 * (1 - wv) * clamp01(c0 - sampleGrid(blurred, mx, my));
       if (gran > 0) rho += gran * ((paper ? valley : fine[rowF + ((gx + ox + 97) & 255)]) - 0.35) * 1.5;
       if (rho !== 1) {
-        if (rho < 0.3) rho = 0.3;
-        a = 1 - Math.exp(rho * LN255[Math.max(1, Math.round((1 - a) * 255))]);
-        const e = rho - 1;
-        r *= Math.exp(e * LN255[r | 0]);
-        g *= Math.exp(e * LN255[g | 0]);
-        b *= Math.exp(e * LN255[b | 0]);
+        // 255·(v/255)^ρ from a table (ρ in steps of 1/RHO_STEPS).
+        const row = Math.round((Math.min(RHO_MAX, Math.max(RHO_MIN, rho)) - RHO_MIN) * RHO_STEPS) << 8;
+        const T = rhoTable();
+        a = 1 - T[row + Math.round((1 - a) * 255)] / 255;
+        r = T[row + (r | 0)];
+        g = T[row + (g | 0)];
+        b = T[row + (b | 0)];
       }
       if (height) {
         // Slope of the paint surface (over ±2 px); light from the upper left.
@@ -772,33 +991,9 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
       d[i + 1] = g;
       d[i + 2] = b;
       d[i + 3] = a * 255;
-      if (wetOut) {
-        const wi = gy * W + gx;
-        const v = Math.round(smoothstep(c / 0.4) * 255);
-        if (v > wetOut.data[wi]) wetOut.data[wi] = v;
-      }
+      if (wetOut) wetOut[py * bw + px] = Math.round(smoothstep(c / 0.4) * 255);
     }
   }
   lctx.putImageData(out, 0, 0); // replaces the mask pixels
-
-  ctx.save();
-  if (P.blend === "multiply") {
-    // A glaze, except for the share of near-white paint that covers.
-    const cover = whiteCover(stroke.color);
-    if (cover < 1) {
-      ctx.globalAlpha = stroke.opacity * (1 - cover);
-      ctx.globalCompositeOperation = "multiply";
-      ctx.drawImage(layer, bx, by, bw, bh);
-    }
-    if (cover > 0) {
-      ctx.globalAlpha = stroke.opacity * cover;
-      ctx.globalCompositeOperation = "source-over";
-      ctx.drawImage(layer, bx, by, bw, bh);
-    }
-  } else {
-    ctx.globalAlpha = stroke.opacity;
-    ctx.globalCompositeOperation = "source-over";
-    ctx.drawImage(layer, bx, by, bw, bh);
-  }
-  ctx.restore();
+  return { layer, bx, by, bw, bh, pad, wet: wetOut };
 }

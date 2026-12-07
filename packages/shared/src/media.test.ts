@@ -345,3 +345,49 @@ describe("impasto", () => {
     expect(MEDIUM_PARAMS.digital.impasto).toBe(0);
   });
 });
+
+describe("big strokes", () => {
+  it("a stroke animated frame by frame ends exactly like one painted at once (and wets the paper once)", () => {
+    for (const medium of ["oil", "watercolor"] as const) {
+      const raw = [
+        { medium: "watercolor", color: "#80a8d8", opacity: 0.7, width: 90, start: [20, 60], segments: [{ end: [180, 60] }] },
+        { medium, color: "#a03050", opacity: 0.8, width: 160, wet: true, start: [10, 120], segments: [{ c1: [60, 20], c2: [140, 200], end: [190, 110] }] },
+      ];
+      const [wash, big] = sanitizeStrokes(raw, { canvasWidth: 200, canvasHeight: 200 }).strokes;
+      const paintAll = (animate: boolean) => {
+        const c = createCanvas(200, 200);
+        const ctx = c.getContext("2d");
+        fillBackground(ctx as never, "#ffffff");
+        const r = createBrushRenderer(factory);
+        r.renderStroke(ctx as never, wash);
+        if (animate) {
+          const before = ctx.getImageData(0, 0, 200, 200);
+          for (let t = 0.1; t < 1; t += 0.15) {
+            ctx.putImageData(before, 0, 0);
+            r.renderStroke(ctx as never, big, t);
+          }
+          ctx.putImageData(before, 0, 0);
+        }
+        r.renderStroke(ctx as never, big);
+        return Buffer.from(ctx.getImageData(0, 0, 200, 200).data);
+      };
+      expect(Buffer.compare(paintAll(true), paintAll(false))).toBe(0);
+    }
+  });
+
+  it("keeps hard edges sharp when stamped at reduced resolution", () => {
+    const c = createCanvas(600, 600);
+    const ctx = c.getContext("2d");
+    fillBackground(ctx as never, "#ffffff");
+    const s = sanitizeStrokes([{ shape: "square", color: "#000000", width: 400, start: [100, 300], segments: [{ end: [500, 300] }] }], {
+      canvasWidth: 600,
+      canvasHeight: 600,
+    }).strokes[0];
+    createBrushRenderer(factory).renderStroke(ctx as never, s);
+    // The top edge (y = 100) along x = 300: at most 2 px between paper and paint.
+    const col = ctx.getImageData(300, 90, 1, 20).data;
+    let partial = 0;
+    for (let i = 0; i < col.length; i += 4) if (col[i] > 10 && col[i] < 245) partial++;
+    expect(partial).toBeLessThanOrEqual(2);
+  });
+});

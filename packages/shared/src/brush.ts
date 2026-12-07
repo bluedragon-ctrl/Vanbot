@@ -1,6 +1,7 @@
 import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
-import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds, type WetMap } from "./effects.js";
+import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds, type RevealCache, type WetMap } from "./effects.js";
 import type { MediumParams } from "./media.js";
+import { maskScale, renderCoverage } from "./mask.js";
 import { computeStamps } from "./sampling.js";
 import type { BrushShape, SanitizedStroke } from "./schema.js";
 
@@ -172,6 +173,17 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     return wet;
   };
 
+  // Animation cache of the stroke being drawn gradually (one at a time).
+  let revealSlot: { stroke: SanitizedStroke; W: number; H: number; version: number; cache: RevealCache } | null = null;
+  const reveal = (stroke: SanitizedStroke, W: number, H: number, create: boolean): RevealCache | undefined => {
+    const version = wet?.version ?? 0;
+    const r = revealSlot;
+    if (r && r.stroke === stroke && r.W === W && r.H === H && r.version === version) return r.cache;
+    if (!create) return undefined;
+    revealSlot = { stroke, W, H, version, cache: {} };
+    return revealSlot.cache;
+  };
+
   const getTip = (p: TipParams, size: number): BrushTip => {
     const key = `${p.shape}|${p.aspect.toFixed(3)}|${p.angle.toFixed(1)}|${p.hardness.toFixed(3)}|${size}`;
     let tip = tipCache.get(key);
@@ -189,15 +201,18 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     if (stroke.opacity <= 0 || !(progress > 0)) return;
     if (stroke.medium && stroke.medium !== "digital") {
       const maxW = Math.max(stroke.width, stroke.widthEnd);
-      const tip = getTip(stroke, Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW))));
-      renderTexturedStroke(ctx, stroke, progress, { factory, tip, bristles, stamps: effStamps, wet: wetFor(ctx) });
+      const scale = maskScale(stroke);
+      const tip = getTip(stroke, Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW / scale))));
+      renderTexturedStroke(ctx, stroke, progress, { factory, tip, scale, bristles, stamps: effStamps, wet: wetFor(ctx), reveal });
       return;
     }
     const allStamps = computeStamps(stroke);
     const stamps =
       progress >= 1 ? allStamps : allStamps.slice(0, Math.max(1, Math.ceil(allStamps.length * progress)));
     const maxW = Math.max(stroke.width, stroke.widthEnd);
-    const tipSize = Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW)));
+    // Big brushes are stamped at reduced resolution (see mask.ts).
+    const scale = maskScale(stroke);
+    const tipSize = Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW / scale)));
     const tip = getTip(stroke, tipSize);
 
     // Stamp rectangles (in target coordinates) and their bounding box.
@@ -223,17 +238,10 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     if (bw <= 0 || bh <= 0) return; // completely off-canvas
 
     // 1. Coverage mask: max of all stamps (lighten on black).
-    const layer = factory(bw, bh);
-    const lctx = layer.getContext("2d");
-    if (!lctx) throw new Error("canvas factory returned a canvas without a 2d context");
-    lctx.fillStyle = "#000000";
-    lctx.fillRect(0, 0, bw, bh);
-    lctx.globalCompositeOperation = "lighten";
-    lctx.imageSmoothingEnabled = true;
-    for (const r of rects) lctx.drawImage(tip.canvas, r.x - bx, r.y - by, r.w, r.h);
+    const rel = rects.map((r) => ({ x: r.x - bx, y: r.y - by, w: r.w, h: r.h }));
+    const { layer, ctx: lctx, img } = renderCoverage(factory, tip.canvas, rel, bw, bh, scale, stroke);
 
     // 2. Turn the grey mask into the stroke colour with coverage as alpha.
-    const img = lctx.getImageData(0, 0, bw, bh);
     const d = img.data;
     const [cr, cg, cb] = parseHex(stroke.color);
     for (let i = 0; i < d.length; i += 4) {
@@ -260,7 +268,11 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
       for (const s of strokes) renderStroke(ctx, s);
     },
     dry() {
-      wet?.data.fill(0);
+      if (wet) {
+        wet.data.fill(0);
+        wet.version = (wet.version ?? 0) + 1;
+      }
+      revealSlot = null;
     },
     getTip,
   };

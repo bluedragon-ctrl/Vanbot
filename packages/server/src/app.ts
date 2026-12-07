@@ -46,7 +46,7 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
       }
       const req = parsed.data;
       const image = req.image.replace(/^data:image\/png;base64,/, "");
-      console.log(`[paint] "${req.instruction.slice(0, 120)}" step ${req.step} style ${req.style ?? "default"} (previous instructions: ${req.previousInstructions.length})`);
+      console.log(`[paint] "${req.instruction.slice(0, 120)}" step ${req.step} style ${req.style ?? "default"}${req.medium ? ` medium ${req.medium}` : ""}${req.paper ? ` paper ${req.paper}` : ""} (previous instructions: ${req.previousInstructions.length})`);
       try {
         const result = await painter.paint(
           {
@@ -56,6 +56,8 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
             step: req.step,
             totalStrokesSoFar: req.totalStrokesSoFar,
             style: req.style,
+            medium: req.medium,
+            paper: req.paper,
           },
           ctx.req.raw.signal,
         );
