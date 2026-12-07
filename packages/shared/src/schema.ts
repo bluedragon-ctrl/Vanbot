@@ -1,0 +1,75 @@
+import { z } from "zod";
+
+/**
+ * Stroke schema shared by server (validation of Claude's tool output) and
+ * client (rendering, loading saved stroke logs).
+ *
+ * Keep it extensible: new paint-effect fields (texture, bristles, wetness, ...)
+ * should be added as optional fields with defaults in `sanitize.ts`.
+ */
+
+export const BRUSH_SHAPES = ["round", "square", "flat", "ellipse"] as const;
+export type BrushShape = (typeof BRUSH_SHAPES)[number];
+
+export type Point = [number, number];
+
+const num = z.number(); // zod 4 rejects NaN and +/-Infinity
+
+export const PointSchema = z.tuple([num, num]);
+
+export const SegmentSchema = z.object({
+  c1: PointSchema.optional(),
+  c2: PointSchema.optional(),
+  end: PointSchema,
+});
+
+export const ColorSchema = z
+  .string()
+  .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "color must be #rrggbb");
+
+/**
+ * The raw stroke as Claude (or a JSON file) provides it. Ranges are NOT
+ * enforced here: out-of-range numbers are clamped by `sanitizeStrokes`.
+ */
+export const StrokeSchema = z.object({
+  shape: z.enum(BRUSH_SHAPES).optional(),
+  color: ColorSchema,
+  opacity: num.optional(),
+  width: num,
+  widthEnd: num.optional(),
+  aspect: num.optional(),
+  angle: num.optional(),
+  hardness: num.optional(),
+  start: PointSchema,
+  segments: z.array(SegmentSchema).optional(),
+});
+
+export type Segment = z.infer<typeof SegmentSchema>;
+export type Stroke = z.infer<typeof StrokeSchema>;
+
+/** A stroke after sanitizing: every field filled in and within range. */
+export interface SanitizedSegment {
+  c1?: Point;
+  c2?: Point;
+  end: Point;
+}
+
+export interface SanitizedStroke {
+  shape: BrushShape;
+  color: string; // always "#rrggbb", lower case
+  opacity: number; // 0..1
+  width: number; // px, >= 1
+  widthEnd: number; // px, >= 1
+  aspect: number; // tip height / width, 0 < aspect <= 1
+  angle: number; // degrees, 0..360
+  hardness: number; // 0..1
+  start: Point;
+  segments: SanitizedSegment[];
+}
+
+export const DEFAULT_ASPECT: Record<BrushShape, number> = {
+  round: 1,
+  square: 1,
+  flat: 0.25,
+  ellipse: 0.5,
+};
