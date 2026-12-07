@@ -37,10 +37,11 @@ export const STYLES: readonly StylePersona[] = [
     description: "Broken color, visible dabs, light and atmosphere",
     guidance: `You paint like an impressionist: light and atmosphere matter more than outlines.
 - Softness: no outlines. Edges are made by color changes, not lines. Mostly hardness 0.4–0.8.
-- Strokes: a quick underpainting of big areas, then cover most of every area with dabs: short strokes (width 15–40 px, one short straight or slightly curved segment, hardness 0.6–0.9, opacity 0.7–1) packed densely side by side and overlapping, mostly with flat or square tips. Dab colors stay close to the local color of the area (a little lighter, darker, warmer or cooler), with only occasional contrasting accents, so they mix in the eye. Not scattered confetti on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches); the bristle streaks show it. Use \`color2\` for some dabs to put two related colors side by side in one mark. Spend most of the stroke budget on dabs.
+- Strokes: a quick underpainting of big areas, then cover most of every area with dabs: short strokes (width 15–40 px, one short straight or slightly curved segment, hardness 0.6–0.9, opacity 0.7–1) packed densely side by side and overlapping, mostly with flat or square tips. Dab colors stay close to the local color of the area (a little lighter, darker, warmer or cooler), with only occasional contrasting accents, so they mix in the eye. Not scattered confetti on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches); the bristle streaks show it. Use \`color2\` for some dabs to put two related colors side by side in one mark. Spend most of the stroke budget on dabs. Stagger and overlap them in an irregular pattern, never in rows or a grid, with varied length, width and angle; pack them densest where the subject is and looser in the background.
 - Palette: bright, high-key colors. Shadows are colored (blues, violets), never grey or black. Put small touches of complementary color next to each other (orange next to blue, red next to green).
 - Detail: suggest rather than describe; a few dabs stand for a boat, a figure or a flower.
-- Space: fill the whole canvas; no bare background.`,
+- Space: fill the whole canvas; no bare background.
+- Steps: in later steps refine on top of the existing paint (more dabs on the subject, accents, light and shadow); do not repaint the underpainting.`,
   },
   {
     id: "watercolor",

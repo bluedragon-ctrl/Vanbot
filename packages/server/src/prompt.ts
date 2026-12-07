@@ -65,7 +65,8 @@ Tips:
   - Disc (sun, moon, ball): one round stamp with width = diameter. For a half-disc (setting sun), stamp the full disc, then paint what is in front of it (the sea) over the lower half.
   - Triangle with a horizontal base (sail, roof, mountain, tree): one flat stroke with \`angle\` 0, \`aspect\` 0.05, \`width\` = base length and \`widthEnd\` = 1, going straight from the middle of the base to the apex. Example: base from (100, 600) to (300, 600), apex (150, 400) → start [200, 600], segments [{ "end": [150, 400] }], width 200. For a right-angled sail with a vertical edge at the mast x = m: start [m + base/2, base y], end [m, top y].
   - Long tapered forms (leaves, blades of grass, flames, brush marks): one curved stroke with \`widthEnd\` smaller than \`width\`.
-- Irregular natural forms (rocks, cliffs, hills, bushes, tree crowns, clouds) are not one smooth ellipse: build them from several overlapping strokes of different sizes and angles, in two or three related tones (a darker shadow side, a lighter lit side), with an uneven outline.`);
+- Irregular natural forms (rocks, cliffs, hills, bushes, tree crowns, clouds) are not one smooth ellipse: build them from several overlapping strokes of different sizes and angles, in two or three related tones (a darker shadow side, a lighter lit side), with an uneven outline.
+- Repeated marks (dabs, waves, ripples, reflections, grass, leaves, stars, sparkles) must look hand-made: vary their size, angle, spacing and color from mark to mark, stagger and overlap them, and cluster them where the form needs them. Never lay them out in regular rows, columns or grids with even spacing.`);
 
   sections.push(`# Media
 
@@ -144,7 +145,7 @@ export function buildInstructionText(args: {
     lines.push(`Current instruction (continuing): ${instruction}`);
     lines.push("");
     lines.push(
-      `This is step ${step} of at most ${maxSteps}. Continue the painting; the image above is the current state after your previous ${totalStrokesSoFar} stroke${totalStrokesSoFar === 1 ? "" : "s"} for this instruction. Check what you painted, fix anything that looks wrong, and add what is missing.`,
+      `This is step ${step} of at most ${maxSteps}. Continue the painting; the image above is the current state after your previous ${totalStrokesSoFar} stroke${totalStrokesSoFar === 1 ? "" : "s"} for this instruction. Check what you painted, fix anything that looks wrong, and add what is missing. Build on what is there: refine, add detail and accents, and repaint an area only where it is clearly wrong.`,
     );
   }
   if (step >= maxSteps) lines.push("This is the last step: finish the painting and set done: true.");
