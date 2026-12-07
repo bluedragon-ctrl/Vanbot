@@ -88,6 +88,7 @@ export function publicConfig(c: ServerConfig = config): PublicConfig {
     model: c.MODEL,
     passwordRequired: c.APP_PASSWORD !== "",
     defaultStyle: c.DEFAULT_STYLE,
+    paperTexture: c.PAPER_TEXTURE,
   };
 }
 

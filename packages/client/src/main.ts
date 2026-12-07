@@ -3,6 +3,12 @@ import {
   pathLength,
   fillBackground,
   findStyle,
+  isMedium,
+  isPaper,
+  MEDIA,
+  MEDIUM_PARAMS,
+  PAPER_PARAMS,
+  PAPERS,
   sanitizeStrokes,
   STYLES,
   type PaintRequest,
@@ -39,10 +45,14 @@ const loadFile = $<HTMLInputElement>("loadFile");
 const styleSelect = $<HTMLSelectElement>("style");
 const styleHint = $<HTMLParagraphElement>("styleHint");
 const speedSelect = $<HTMLSelectElement>("speed");
+const mediumSelect = $<HTMLSelectElement>("medium");
+const paperSelect = $<HTMLSelectElement>("paper");
 
 const MAX_UNDO = 30;
 const PASSWORD_KEY = "vanbot.password";
 const STYLE_KEY = "vanbot.style";
+const MEDIUM_KEY = "vanbot.medium";
+const PAPER_KEY = "vanbot.paper";
 const SPEED_KEY = "vanbot.drawSpeed";
 
 /** Thrown for HTTP errors from our API. */
@@ -82,6 +92,8 @@ function updateButtons() {
   buttons.save.disabled = busy || history.length === 0;
   buttons.replay.disabled = busy || history.length === 0;
   styleSelect.disabled = busy;
+  mediumSelect.disabled = busy;
+  paperSelect.disabled = busy;
   buttons.next.hidden = !drawSpeed().manual;
   buttons.next.disabled = !waitingForNext;
   buttons.next.classList.toggle("waiting", waitingForNext);
@@ -297,6 +309,8 @@ async function paintInstruction(instruction: string) {
         step,
         totalStrokesSoFar: total,
         style,
+        medium: mediumSelect.value || undefined,
+        paper: paperSelect.value || undefined,
       };
       const res = await api<PaintResponse>("/api/paint", { method: "POST", body: JSON.stringify(body), signal });
       usageIn += res.usage.input;
@@ -506,12 +520,38 @@ passwordForm.addEventListener("submit", (e) => {
 // ---- style personas ----
 for (const s of STYLES) styleSelect.add(new Option(s.name, s.id));
 function showStyleHint() {
-  styleHint.textContent = findStyle(styleSelect.value)?.description ?? "";
+  const style = findStyle(styleSelect.value);
+  styleHint.textContent = style?.description ?? "";
+  // The first option of Medium / Paper follows the style.
+  mediumSelect.options[0].text = `Style (${style?.defaultMedium ?? "digital"})`;
+  const paper = config.paperTexture || style?.defaultPaper || "smooth";
+  paperSelect.options[0].text = `${config.paperTexture ? "Server" : "Style"} (${paper})`;
 }
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
   showStyleHint();
 });
+
+// ---- medium and paper (override the style's defaults) ----
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+mediumSelect.add(new Option("Style", ""));
+for (const m of MEDIA) {
+  const o = new Option(cap(m), m);
+  o.title = MEDIUM_PARAMS[m].description;
+  mediumSelect.add(o);
+}
+paperSelect.add(new Option("Style", ""));
+for (const p of PAPERS) {
+  const o = new Option(cap(p), p);
+  o.title = PAPER_PARAMS[p].description;
+  paperSelect.add(o);
+}
+const savedMedium = localStorage.getItem(MEDIUM_KEY);
+if (isMedium(savedMedium)) mediumSelect.value = savedMedium;
+const savedPaper = localStorage.getItem(PAPER_KEY);
+if (isPaper(savedPaper)) paperSelect.value = savedPaper;
+mediumSelect.addEventListener("change", () => localStorage.setItem(MEDIUM_KEY, mediumSelect.value));
+paperSelect.addEventListener("change", () => localStorage.setItem(PAPER_KEY, paperSelect.value));
 
 // ---- startup ----
 async function init() {

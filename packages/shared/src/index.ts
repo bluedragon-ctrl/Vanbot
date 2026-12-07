@@ -9,3 +9,4 @@ export * from "./media.js";
 export * from "./paper.js";
 export * from "./noise.js";
 export * from "./effects.js";
+export * from "./mask.js";

@@ -1,4 +1,4 @@
-import { MEDIA, MEDIUM_PARAMS, type StylePersona } from "@vanbot/shared";
+import { MEDIA, MEDIUM_PARAMS, type Medium, type StylePersona } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 /**
@@ -118,10 +118,13 @@ Fill the \`plan\` field first with a short composition plan: what you will paint
  * The style persona block, sent as a second system block after the base
  * prompt (its own cache breakpoint), or null for a style without guidance.
  */
-export function buildStylePrompt(style: StylePersona): string | null {
-  const medium = `Default medium for this style: ${style.defaultMedium}${
-    style.defaultTexture !== undefined ? ` (texture ${style.defaultTexture})` : ""
-  }. Strokes without their own \`medium\` use it unless the \`paint\` call sets one.`;
+export function buildStylePrompt(style: StylePersona, chosenMedium?: Medium): string | null {
+  const medium =
+    chosenMedium && chosenMedium !== style.defaultMedium
+      ? `Medium: the person chose ${chosenMedium} (${MEDIUM_PARAMS[chosenMedium].description}) for this painting instead of the style's ${style.defaultMedium}. Every stroke without its own \`medium\` is painted in ${chosenMedium}, whatever the \`paint\` call sets; paint for it (keep the style's composition, palette and level of detail), and set \`medium\` on single strokes only for deliberate contrast.`
+      : `Default medium for this style: ${style.defaultMedium}${
+          style.defaultTexture !== undefined ? ` (texture ${style.defaultTexture})` : ""
+        }. Strokes without their own \`medium\` use it unless the \`paint\` call sets one.`;
   if (!style.guidance.trim()) return `# Style: ${style.name}\n\n${medium}`;
   return `# Style: ${style.name}
 

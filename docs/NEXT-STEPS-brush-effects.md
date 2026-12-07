@@ -140,7 +140,7 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 - [x] `styles.ts` `defaultMedium` per persona; prompt sections.
 - [x] `/test.html`: medium dropdown + `load`/`texture`/`color2` controls, to tune presets visually.
 - [x] Re-render `examples/sonnet-tests/` with persona media (override medium in the render tool, e.g. `--medium oil`), side-by-side before/after.
-- [ ] Check animation performance at Slow/Normal draw speed with large strokes (target: < ~20 ms per frame for a 1000 px wash); cache if needed. *Measured: ordinary strokes ~8 ms (digital ~3 ms); a 1000 px wash ~120 ms vs ~88 ms digital, so the target is missed by the pre-existing stamp pass too. Effect stamps and bristle textures are cached per stroke; next: reduced-resolution mask for huge strokes.*
+- [x] Check animation performance at Slow/Normal draw speed with large strokes (target: < ~20 ms per frame for a 1000 px wash). *Done after Phase 3: big brushes are stamped at 1/2–1/4 resolution (`mask.ts`, hard edges re-sharpened; example paintings change by ≤ 6/255), and animation frames of textured strokes reveal the cached finished stroke through the prefix coverage. Per frame for a 1000 px wash: digital 112 → 18 ms, oil 167 → 7 ms, watercolor 236 → 7 ms; the first frame paints the whole stroke once (~120–220 ms for a huge wash), the last frame is identical to painting at once.*
 - [x] README: stroke format, media, design notes.
 
 ### Phase 2: watercolor and paper
@@ -166,5 +166,5 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 
 ## 6. Open questions for the user
 - Classic persona: `digital` (today) or light `oil`?
-- Should the user be able to override medium in the UI (a "Medium" menu next to Style), or only via personas and the model?
+- Should the user be able to override medium in the UI (a "Medium" menu next to Style), or only via personas and the model? *Done: Medium and Paper menus below Style; a chosen medium replaces the style's and the model's call-level medium (single strokes may still differ), a chosen paper replaces `PAPER_TEXTURE` and the style's.*
 - Paper texture on by default? *Decided for now: on (cold) for watercolor, pastel and naive; off (smooth) elsewhere; `PAPER_TEXTURE` overrides.*

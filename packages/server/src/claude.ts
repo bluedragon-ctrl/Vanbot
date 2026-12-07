@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { findStyle, isMedium, sanitizeStrokes, type PaintResponse } from "@vanbot/shared";
+import { findStyle, isMedium, isPaper, sanitizeStrokes, type PaintResponse } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
 import { buildHistoryText, buildInstructionText, buildStylePrompt, buildSystemPrompt } from "./prompt.js";
@@ -50,6 +50,10 @@ export interface PaintArgs {
   totalStrokesSoFar: number;
   /** Style persona id; unknown or missing ids use DEFAULT_STYLE. */
   style?: string;
+  /** Medium the person chose; replaces the style's default (and the model's call-level medium). */
+  medium?: string;
+  /** Paper the person chose; replaces PAPER_TEXTURE and the style's default. */
+  paper?: string;
 }
 
 export class PaintError extends Error {
@@ -91,7 +95,9 @@ export function createPainter(c: ServerConfig) {
     // The style block gets its own breakpoint, so switching styles still reuses
     // the cached base prompt.
     const style = findStyle(args.style) ?? findStyle(c.DEFAULT_STYLE)!;
-    const stylePrompt = buildStylePrompt(style);
+    const userMedium = isMedium(args.medium) ? args.medium : undefined;
+    const userPaper = isPaper(args.paper) ? args.paper : undefined;
+    const stylePrompt = buildStylePrompt(style, userMedium);
     const system: Anthropic.TextBlockParam[] = [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }];
     if (stylePrompt) system.push({ type: "text", text: stylePrompt, cache_control: { type: "ephemeral" } });
 
@@ -139,17 +145,19 @@ export function createPainter(c: ServerConfig) {
     const input = (toolUse.input ?? {}) as { plan?: unknown; medium?: unknown; strokes?: unknown; done?: unknown };
     if (typeof input.plan === "string" && input.plan.trim()) console.log(`${tag} plan: ${input.plan.trim()}`);
 
-    // Effect defaults: stroke field → call-level medium → style persona →
-    // "digital"; paper: PAPER_TEXTURE → style persona → smooth. Resolved here, so responses and saved logs carry explicit values.
+    // Effect defaults: stroke field → medium chosen by the person → call-level
+    // medium → style persona → "digital"; paper: chosen by the person →
+    // PAPER_TEXTURE → style persona → smooth. Resolved here, so responses and
+    // saved logs carry explicit values.
     const callMedium = typeof input.medium === "string" ? input.medium.trim().toLowerCase() : undefined;
     const { strokes, dropped, truncated } = sanitizeStrokes(input.strokes, {
       canvasWidth: c.CANVAS_WIDTH,
       canvasHeight: c.CANVAS_HEIGHT,
       maxStrokes: c.MAX_STROKES_PER_STEP,
       defaults: {
-        medium: isMedium(callMedium) ? callMedium : style.defaultMedium,
+        medium: userMedium ?? (isMedium(callMedium) ? callMedium : style.defaultMedium),
         texture: style.defaultTexture,
-        paper: c.PAPER_TEXTURE ?? style.defaultPaper,
+        paper: userPaper ?? c.PAPER_TEXTURE ?? style.defaultPaper,
       },
     });
     let done = input.done !== false; // missing/invalid done counts as finished
