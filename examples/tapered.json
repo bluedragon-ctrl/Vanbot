@@ -1,0 +1,7 @@
+[
+  { "color": "#1b4332", "width": 40, "widthEnd": 1, "start": [100, 150], "segments": [{ "c1": [400, 100], "c2": [600, 250], "end": [900, 150] }] },
+  { "color": "#1b4332", "width": 1, "widthEnd": 40, "start": [100, 350], "segments": [{ "c1": [400, 300], "c2": [600, 450], "end": [900, 350] }] },
+  { "color": "#6a4c93", "width": 60, "widthEnd": 4, "hardness": 0.4, "start": [100, 550], "segments": [{ "end": [900, 550] }] },
+  { "color": "#3d5a80", "width": 3, "widthEnd": 25, "opacity": 0.7, "start": [512, 980], "segments": [{ "c1": [480, 850], "c2": [560, 750], "end": [500, 650] }] },
+  { "shape": "flat", "color": "#c1121f", "width": 50, "widthEnd": 10, "angle": 45, "start": [150, 800], "segments": [{ "c1": [250, 700], "c2": [350, 900], "end": [420, 780] }] }
+]

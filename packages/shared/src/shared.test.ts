@@ -16,10 +16,10 @@ describe("arc-length sampling", () => {
     const s = stroke({
       width: 20,
       start: [100, 100],
-      segments: [{ c1: [110, 100], c2: [120, 100], end: [800, 600] }, { c1: [900, 100], c2: [100, 700], end: [500, 500] }],
+      segments: [{ c1: [110, 100], c2: [120, 100], end: [800, 600] }, { c1: [850, 650], c2: [700, 900], end: [500, 500] }],
     });
     const stamps = computeStamps(s);
-    const expected = stampSpacing(20); // 3px
+    const expected = stampSpacing(20);
     const gaps: number[] = [];
     for (let i = 1; i < stamps.length - 1; i++) {
       gaps.push(Math.hypot(stamps[i].x - stamps[i - 1].x, stamps[i].y - stamps[i - 1].y));
@@ -49,9 +49,16 @@ describe("arc-length sampling", () => {
     expect(stamps[stamps.length - 1].width).toBeCloseTo(4);
     const firstGap = stamps[1].x - stamps[0].x;
     const lastGap = stamps[stamps.length - 2].x - stamps[stamps.length - 3].x;
-    expect(firstGap).toBeCloseTo(6, 1);
+    expect(firstGap).toBeCloseTo(stampSpacing(40), 1);
     expect(lastGap).toBeLessThan(1.1);
     expect(lastGap).toBeGreaterThanOrEqual(1);
+  });
+
+  it("uses tighter spacing for thin and for very large tips", () => {
+    expect(stampSpacing(10)).toBeCloseTo(1.5);
+    expect(stampSpacing(100, 0.1)).toBeCloseTo(1.5);
+    expect(stampSpacing(700)).toBeLessThan(700 * 0.15);
+    expect(stampSpacing(2)).toBe(1);
   });
 
   it("a dot stroke (no segments) produces exactly one stamp", () => {

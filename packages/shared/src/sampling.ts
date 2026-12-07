@@ -1,3 +1,4 @@
+/// <reference path="./bezier-js.d.ts" />
 import { Bezier } from "bezier-js";
 import type { Point, SanitizedSegment, SanitizedStroke } from "./schema.js";
 
@@ -15,8 +16,19 @@ export interface Stamp {
   width: number;
 }
 
-/** Spacing between stamps for a given brush width. */
-export const stampSpacing = (width: number) => Math.max(1, width * 0.15);
+/**
+ * Spacing between stamps for a given brush width (and tip aspect).
+ *
+ * Base rule: max(1, size × 0.15), where size is the tip's smaller dimension
+ * (width × aspect for thin flat/ellipse tips, so they don't leave a sawtooth).
+ * For big tips the spacing is capped at sqrt(0.4 × size): stamps are combined
+ * with "max", and the scallops between round stamps are about
+ * spacing² / (4 × size) px deep, so the cap keeps them below ~0.1 px.
+ */
+export function stampSpacing(width: number, aspect = 1): number {
+  const size = Math.max(1, width * Math.min(1, aspect));
+  return Math.max(1, Math.min(size * 0.15, Math.sqrt(0.4 * size)));
+}
 
 /**
  * Flatten a path into a dense polyline with cumulative arc lengths.
@@ -55,13 +67,14 @@ export function pathLength(stroke: Pick<SanitizedStroke, "start" | "segments">):
 
 /**
  * Compute the stamp positions of a stroke at even arc-length spacing
- * (spacing ≈ max(1, currentWidth × 0.15)), with the brush width interpolated
+ * (see `stampSpacing`), with the brush width interpolated
  * linearly from `width` to `widthEnd` along the length.
  * A stroke without segments (or of zero length) produces a single stamp.
  */
 export function computeStamps(
-  stroke: Pick<SanitizedStroke, "start" | "segments" | "width" | "widthEnd">,
+  stroke: Pick<SanitizedStroke, "start" | "segments" | "width" | "widthEnd"> & { aspect?: number },
 ): Stamp[] {
+  const aspect = stroke.aspect ?? 1;
   const pts = flattenPath(stroke.start, stroke.segments);
   const total = pts[pts.length - 1].d;
   const widthAt = (d: number) =>
@@ -85,7 +98,7 @@ export function computeStamps(
   while (d <= total) {
     stamps.push(at(d));
     lastD = d;
-    d += stampSpacing(widthAt(d));
+    d += stampSpacing(widthAt(d), aspect);
   }
   // Make sure the stroke reaches its end point.
   if (total - lastD > 0.25) stamps.push(at(total));

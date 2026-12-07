@@ -1,0 +1,8 @@
+[
+  { "color": "#d62828", "width": 60, "start": [200, 200] },
+  { "color": "#1d3557", "width": 120, "hardness": 0.3, "start": [450, 200] },
+  { "color": "#2a9d8f", "width": 30, "opacity": 0.5, "start": [700, 200] },
+  { "color": "#2a9d8f", "width": 30, "opacity": 0.5, "start": [715, 210] },
+  { "color": "#000000", "width": 6, "start": [850, 200] },
+  { "color": "#000000", "width": 2, "start": [880, 200] }
+]

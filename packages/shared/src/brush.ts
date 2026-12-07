@@ -46,26 +46,26 @@ export function tipCoverage(
   hh: number,
   hardness: number,
 ): number {
-  let r: number; // normalized "radius": 0 at centre, 1 at the edge
-  let edgeDist: number; // approx. distance to the edge in px (> 0 inside)
   if (shape === "round" || shape === "ellipse") {
     const u = x / hw;
     const v = y / hh;
     const f = u * u + v * v;
-    r = Math.sqrt(f);
-    const gx = (2 * x) / (hw * hw);
-    const gy = (2 * y) / (hh * hh);
-    const g = Math.hypot(gx, gy);
-    edgeDist = g > 1e-9 ? (1 - f) / g : Math.min(hw, hh);
-  } else {
-    r = Math.max(Math.abs(x) / hw, Math.abs(y) / hh);
-    edgeDist = Math.min(hw - Math.abs(x), hh - Math.abs(y));
+    const r = Math.sqrt(f); // normalized radius: 0 at centre, 1 at the edge
+    // Approximate distance to the ellipse edge in px: (1 - f) / |grad f|.
+    const g = Math.hypot((2 * x) / (hw * hw), (2 * y) / (hh * hh));
+    const edgeDist = g > 1e-9 ? (1 - f) / g : Math.min(hw, hh);
+    const aa = clamp01(edgeDist + 0.5); // ~1px anti-aliased edge
+    if (aa <= 0 || hardness >= 1) return aa;
+    return aa * smoothstep(clamp01((1 - r) / (1 - hardness)));
   }
-  const aa = clamp01(edgeDist + 0.5); // ~1px anti-aliased edge
-  if (aa <= 0) return 0;
-  if (hardness >= 1) return aa;
-  const soft = smoothstep(clamp01((1 - r) / (1 - hardness)));
-  return aa * soft;
+  // square / flat: separable falloff, which gives a blurred rectangle with
+  // softly rounded corners (like a box blur of the hard shape).
+  const dx = hw - Math.abs(x);
+  const dy = hh - Math.abs(y);
+  const aa = clamp01(dx + 0.5) * clamp01(dy + 0.5);
+  if (aa <= 0 || hardness >= 1) return aa;
+  const soft = (1 - hardness) * Math.min(hw, hh);
+  return aa * smoothstep(clamp01(dx / soft)) * smoothstep(clamp01(dy / soft));
 }
 
 /** Render a brush tip coverage mask (grey on black, fully opaque). */
