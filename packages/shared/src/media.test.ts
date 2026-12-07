@@ -106,6 +106,27 @@ describe("paint media", () => {
       expect(sum / (d.length / 4)).toBeLessThan(45);
     }
   });
+  it("bristly strokes start and end raggedly: rows stop at different lengths", () => {
+    const px = renderPixels({ color: "#111111", width: 40, shape: "square", hardness: 1, medium: "oil", start: [30, 100], segments: [{ end: [150, 100] }] });
+    const starts: number[] = [];
+    const ends: number[] = [];
+    for (let y = 92; y <= 108; y++) {
+      let first = -1;
+      let last = -1;
+      for (let x = 0; x < 200; x++) {
+        if (px[(y * 200 + x) * 4] >= 128) continue;
+        if (first < 0) first = x;
+        last = x;
+      }
+      starts.push(first);
+      ends.push(last);
+    }
+    // A clean square tip ends (and starts) almost every row on the same pixel.
+    const modeShare = (v: number[]) => Math.max(...v.map((a) => v.filter((b) => b === a).length)) / v.length;
+    expect(modeShare(ends)).toBeLessThan(0.5);
+    expect(modeShare(starts)).toBeLessThan(0.5);
+  });
+
   it("a stroke running past the canvas edge does not lift off or split inside the canvas", () => {
     // Base layers start and end beyond the edges; their ends must stay as
     // solid as their middle (no pale flecks at the edge).
