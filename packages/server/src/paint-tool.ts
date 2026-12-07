@@ -29,6 +29,10 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
       load: { type: "number", description: "0..1 paint on the brush; low = runs dry early (dry-brush tail). Default per medium" },
       texture: { type: "number", description: "0..1 strength of bristle streaks / grain / ragged edges. Default per style" },
       color2: { type: "string", description: 'Optional second "#rrggbb" loaded on the brush, streaked in along the bristles' },
+      wet: {
+        type: "boolean",
+        description: "Watercolor / ink only: wet-in-wet, bleeds softly into watercolor painted earlier in this same call",
+      },
       start: point("[x, y] start point"),
       segments: {
         type: "array",

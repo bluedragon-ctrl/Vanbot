@@ -72,6 +72,13 @@ export interface MediumParams {
   spread: number;
   /** Firms up soft edges (a wash keeps a visible, if soft, boundary), 0..1. */
   wetEdge: number;
+
+  // --- body paint ---
+  /**
+   * Impasto: thick paint catches the light (lit and shaded edges, bristle
+   * ridges, lumps), 0..1. Lit from the upper left.
+   */
+  impasto: number;
 }
 
 const NONE: Omit<MediumParams, "description"> = {
@@ -99,6 +106,7 @@ const NONE: Omit<MediumParams, "description"> = {
   granulation: 0,
   spread: 0,
   wetEdge: 0,
+  impasto: 0,
 };
 
 export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
@@ -110,7 +118,7 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
     ...NONE,
     raggedStart: 0.22,
     raggedEnd: 0.35,
-    description: "bristle streaks, a paint blob where the brush touches down, slight colour variation, runs a little dry at the end",
+    description: "thick body paint: bristle streaks and ridges that catch the light, a paint blob where the brush touches down, slight colour variation, runs a little dry at the end",
     load: 0.8,
     bristles: 22,
     bristleContrast: 0.22,
@@ -127,6 +135,7 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
     grain: 0.05,
     wash: 0,
     colorVar: 0.06,
+    impasto: 0.5,
   },
   dry: {
     ...NONE,
@@ -147,6 +156,7 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
     edgeNoise: 0.6,
     grain: 0.3,
     colorVar: 0.04,
+    impasto: 0.2,
   },
   watercolor: {
     ...NONE,

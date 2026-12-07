@@ -251,3 +251,97 @@ describe("sanitizing media fields", () => {
     ]);
   });
 });
+
+describe("wet-in-wet", () => {
+  const wash = { medium: "watercolor", color: "#80a8d8", opacity: 0.7, width: 90, hardness: 0.6, start: [20, 60], segments: [{ end: [180, 60] }] };
+  // Starts inside the wash and runs out onto dry paper below it.
+  const drop = { medium: "watercolor", color: "#a03050", opacity: 0.8, width: 20, start: [60, 50], segments: [{ end: [140, 180] }] };
+
+  function paint(strokes: object[], dryBefore: number[] = []) {
+    const c = createCanvas(200, 200);
+    const ctx = c.getContext("2d");
+    fillBackground(ctx as never, "#ffffff");
+    const r = createBrushRenderer(factory);
+    sanitizeStrokes(strokes, { canvasWidth: 200, canvasHeight: 200 }).strokes.forEach((s, i) => {
+      if (dryBefore.includes(i)) r.dry();
+      r.renderStroke(ctx as never, s);
+    });
+    return ctx.getImageData(0, 0, 200, 200).data;
+  }
+  /** Pixels that differ noticeably between two renders, inside a box. */
+  function changed(a: Uint8ClampedArray, b: Uint8ClampedArray, x0: number, y0: number, x1: number, y1: number) {
+    let n = 0;
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const i = (y * 200 + x) * 4;
+        if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 12) n++;
+      }
+    return n;
+  }
+
+  it("is only kept for watercolor and ink", () => {
+    const opts = { canvasWidth: 200, canvasHeight: 200 };
+    const out = sanitizeStrokes(
+      ["watercolor", "ink", "oil", "digital"].map((medium) => ({ ...drop, medium, wet: true })),
+      opts,
+    ).strokes.map((s) => s.wet);
+    expect(out).toEqual([true, true, undefined, undefined]);
+  });
+
+  it("bleeds into a wash of the same step, but not onto dry paper", () => {
+    const dryDrop = paint([wash, drop]);
+    const wetDrop = paint([wash, { ...drop, wet: true }]);
+    // Inside the wash (rows 20..100) the wet stroke spreads and softens.
+    expect(changed(dryDrop, wetDrop, 0, 15, 200, 100)).toBeGreaterThan(300);
+    // Well below the wash the paper was dry: identical pixels.
+    expect(changed(dryDrop, wetDrop, 0, 140, 200, 200)).toBe(0);
+  });
+
+  it("does nothing once the paint has dried (a later step)", () => {
+    const dryDrop = paint([wash, drop]);
+    const nextStep = paint([wash, { ...drop, wet: true }], [1]);
+    expect(Buffer.compare(Buffer.from(dryDrop), Buffer.from(nextStep))).toBe(0);
+  });
+
+  it("renders a partial wet stroke as a prefix and leaves the paper wet only once complete", () => {
+    const c = createCanvas(200, 200);
+    const ctx = c.getContext("2d");
+    fillBackground(ctx as never, "#ffffff");
+    const r = createBrushRenderer(factory);
+    const [w, d] = sanitizeStrokes([wash, { ...drop, wet: true }], { canvasWidth: 200, canvasHeight: 200 }).strokes;
+    r.renderStroke(ctx as never, w, 0.5); // interrupted: wets nothing
+    fillBackground(ctx as never, "#ffffff");
+    r.renderStroke(ctx as never, d);
+    const alone = paint([{ ...drop, wet: true }]);
+    expect(Buffer.compare(Buffer.from(ctx.getImageData(0, 0, 200, 200).data), Buffer.from(alone))).toBe(0);
+  });
+});
+
+describe("impasto", () => {
+  /** Mean brightness of a horizontal band of a horizontal stroke. */
+  function band(d: Uint8ClampedArray, y0: number, y1: number) {
+    let sum = 0;
+    let n = 0;
+    for (let y = y0; y < y1; y++)
+      for (let x = 70; x < 130; x++) {
+        const i = (y * 200 + x) * 4;
+        sum += d[i] + d[i + 1] + d[i + 2];
+        n++;
+      }
+    return sum / n / 3;
+  }
+  const stroke = { color: "#3060b0", width: 40, start: [20, 100], segments: [{ end: [180, 100] }] };
+
+  it("lights the upper edge of thick oil paint and shades the lower edge", () => {
+    const oil = renderPixels({ ...stroke, medium: "oil", seed: 3 });
+    const flat = renderPixels({ ...stroke, medium: "oil", texture: 0, seed: 3 });
+    // The stroke spans y 80..120: its upper edge is lit, its lower edge shaded.
+    expect(band(oil, 80, 84) - band(oil, 116, 120)).toBeGreaterThan(15);
+    expect(Math.abs(band(flat, 80, 84) - band(flat, 116, 120))).toBeLessThan(5);
+  });
+
+  it("is off for watercolor", () => {
+    expect(MEDIUM_PARAMS.watercolor.impasto).toBe(0);
+    expect(MEDIUM_PARAMS.digital.impasto).toBe(0);
+  });
+});

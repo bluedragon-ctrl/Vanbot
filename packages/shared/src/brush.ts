@@ -1,5 +1,5 @@
 import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
-import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds } from "./effects.js";
+import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds, type WetMap } from "./effects.js";
 import type { MediumParams } from "./media.js";
 import { computeStamps } from "./sampling.js";
 import type { BrushShape, SanitizedStroke } from "./schema.js";
@@ -123,6 +123,13 @@ export interface BrushRenderer {
   renderStroke(ctx: Context2DLike, stroke: SanitizedStroke, progress?: number): void;
   /** Render several strokes in order. */
   renderStrokes(ctx: Context2DLike, strokes: Iterable<SanitizedStroke>): void;
+  /**
+   * Let all paint dry. Watercolor (and `wet`) strokes leave the paper wet
+   * until this is called; `wet` strokes bleed into wet paint. Call it at the
+   * start of every step (one `paint` call) and whenever the canvas is
+   * replaced (undo, clear, load), so replays match the original.
+   */
+  dry(): void;
   /** Get (cached) tip mask for a stroke at a given reference size. */
   getTip(stroke: TipParams, size: number): BrushTip;
 }
@@ -157,6 +164,14 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
       effectStamps(s, P, seed, b),
     );
 
+  // Wetness of the current step, sized to the canvas being painted.
+  let wet: WetMap | null = null;
+  const wetFor = (ctx: Context2DLike): WetMap => {
+    const { width, height } = ctx.canvas;
+    if (!wet || wet.width !== width || wet.height !== height) wet = { width, height, data: new Uint8Array(width * height) };
+    return wet;
+  };
+
   const getTip = (p: TipParams, size: number): BrushTip => {
     const key = `${p.shape}|${p.aspect.toFixed(3)}|${p.angle.toFixed(1)}|${p.hardness.toFixed(3)}|${size}`;
     let tip = tipCache.get(key);
@@ -175,7 +190,7 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     if (stroke.medium && stroke.medium !== "digital") {
       const maxW = Math.max(stroke.width, stroke.widthEnd);
       const tip = getTip(stroke, Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW))));
-      renderTexturedStroke(ctx, stroke, progress, { factory, tip, bristles, stamps: effStamps });
+      renderTexturedStroke(ctx, stroke, progress, { factory, tip, bristles, stamps: effStamps, wet: wetFor(ctx) });
       return;
     }
     const allStamps = computeStamps(stroke);
@@ -244,6 +259,9 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     renderStrokes(ctx, strokes) {
       for (const s of strokes) renderStroke(ctx, s);
     },
+    dry() {
+      wet?.data.fill(0);
+    },
     getTip,
   };
 }
@@ -258,23 +276,28 @@ function rendererFor(factory: CanvasFactory): BrushRenderer {
   return r;
 }
 
-/** Render one stroke. Tips are cached per canvas factory. */
+/** Render one stroke (on dry paper: no wet-in-wet across calls). Tips are cached per canvas factory. */
 export function renderStroke(
   ctx: Context2DLike,
   stroke: SanitizedStroke,
   factory: CanvasFactory,
   progress = 1,
 ): void {
-  rendererFor(factory).renderStroke(ctx, stroke, progress);
+  const r = rendererFor(factory);
+  r.renderStroke(ctx, stroke, progress);
+  r.dry();
 }
 
-/** Render several strokes in order. */
+/** Render several strokes in order, as one step (wet-in-wet within it; dry before and after). */
 export function renderStrokes(
   ctx: Context2DLike,
   strokes: Iterable<SanitizedStroke>,
   factory: CanvasFactory,
 ): void {
-  rendererFor(factory).renderStrokes(ctx, strokes);
+  const r = rendererFor(factory);
+  r.dry();
+  r.renderStrokes(ctx, strokes);
+  r.dry();
 }
 
 /** Fill the whole canvas with a background colour. */

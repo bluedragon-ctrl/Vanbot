@@ -45,6 +45,7 @@ Each stroke is one brush movement:
 - \`load\`: 0..1, paint on the brush. Low values run dry along the stroke and leave a broken dry-brush tail; 1 never runs dry. Default per medium.
 - \`texture\`: 0..1, strength of bristle streaks, paper grain and ragged edges (0 = smooth). Default per style.
 - \`color2\`: optional second "#rrggbb" on the same brush, streaked in along the bristles (two-tone strokes: lit and shaded side of a branch, mixed foliage, sunset reflections).
+- \`wet\`: optional, watercolor and ink only. \`true\` = painted wet-in-wet into watercolor laid earlier in the same \`paint\` call: the colour bleeds softly into that still-wet paint with feathery edges and stops where the wet area ends. Paint from earlier calls has dried.
 
 The tip is stamped along the path, so a stroke covers the path plus half the tip size around it (also beyond the start and end points).
 
@@ -80,7 +81,9 @@ ${MEDIA.map((m) => `- ${m}: ${MEDIUM_PARAMS[m].description}.`).join("\n")}
 - Overriding is for contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
 - Bristle streaks follow the path, so the stroke direction shows: follow the form (horizontal for water, curving along a hill, radiating for grass and foliage).
 - A long stroke with low \`load\` breaks up at its end; for flat, even areas keep \`load\` high or use shorter strokes. Opaque strokes (opacity 1) with full load still cover what is beneath.
-- Watercolor is a transparent glaze: it only darkens what is under it, even at opacity 1, so overlapping washes get darker and it cannot cover or fix earlier paint. Paint light to dark. For light details on top of darker paint (a lit window, highlights, foam, stars) set \`medium\` to \`oil\` or \`digital\` on those strokes (opaque, like gouache) and paint them after the washes around them; only near-white watercolor still covers a little.`);
+- Watercolor is a transparent glaze: it only darkens what is under it, even at opacity 1, so overlapping washes get darker and it cannot cover or fix earlier paint. Paint light to dark. For light details on top of darker paint (a lit window, highlights, foam, stars) set \`medium\` to \`oil\` or \`digital\` on those strokes (opaque, like gouache) and paint them after the washes around them; only near-white watercolor still covers a little.
+- Wet-in-wet (\`wet\`: true): lay a wash, then in the same call drop strokes into it (clouds into a wet sky, soft distant trees, reflections in water, a glow round the moon); they spread softly into the wash. Strokes without \`wet\`, and anything painted in a later call, keep crisp edges: use them for details that must stay sharp.
+- Oil paint is thick: its ridges and edges catch the light (lit from the upper left), so short, varied strokes read as rich, textured paint.`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid

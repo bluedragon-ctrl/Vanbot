@@ -18,7 +18,7 @@ export interface StrokeLogFile {
 
 export interface ParsedStrokeFile {
   /** Instructions if the file is a full log, otherwise a single unnamed one. */
-  instructions: { instruction: string; style?: string; strokes: unknown[] }[];
+  instructions: { instruction: string; style?: string; strokes: unknown[]; steps: unknown[][] }[];
   background?: string;
 }
 
@@ -27,7 +27,7 @@ export interface ParsedStrokeFile {
  * Strokes are returned raw; callers sanitize them.
  */
 export function parseStrokeFile(json: unknown): ParsedStrokeFile {
-  if (Array.isArray(json)) return { instructions: [{ instruction: "", strokes: json }] };
+  if (Array.isArray(json)) return { instructions: [{ instruction: "", strokes: json, steps: [json] }] };
   if (json && typeof json === "object") {
     const o = json as Record<string, unknown>;
     if (Array.isArray(o.instructions)) {
@@ -36,17 +36,18 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
         background: typeof canvas?.background === "string" ? canvas.background : undefined,
         instructions: o.instructions.map((rec) => {
           const r = (rec ?? {}) as { instruction?: unknown; style?: unknown; steps?: unknown; strokes?: unknown };
-          const steps = Array.isArray(r.steps) ? r.steps : [];
-          const strokes = Array.isArray(r.strokes) ? r.strokes : steps.flatMap((s) => (Array.isArray(s) ? s : []));
+          const rawSteps = Array.isArray(r.steps) ? r.steps.filter((s): s is unknown[] => Array.isArray(s)) : [];
+          const strokes = Array.isArray(r.strokes) ? r.strokes : rawSteps.flat();
           return {
             instruction: typeof r.instruction === "string" ? r.instruction : "",
             style: typeof r.style === "string" ? r.style : undefined,
             strokes,
+            steps: Array.isArray(r.strokes) ? [r.strokes] : rawSteps,
           };
         }),
       };
     }
-    if (Array.isArray(o.strokes)) return { instructions: [{ instruction: "", strokes: o.strokes }] };
+    if (Array.isArray(o.strokes)) return { instructions: [{ instruction: "", strokes: o.strokes, steps: [o.strokes] }] };
   }
   throw new Error("Unrecognized stroke file: expected an array of strokes or a VanBot stroke log");
 }

@@ -58,7 +58,7 @@ export const STYLES: readonly StylePersona[] = [
 - Darks: glazes add up fast. Paint a dark area (storm clouds, rocks, shadows) with one or two washes of the right mixed color at opacity 0.5–0.7 rather than stacking many layers, which turns muddy and near-black; and do not glaze complementary colors over each other (violet over brown, red over green) unless you want grey.
 - Order: light to dark. Plan the light parts (a white lighthouse, sunlit walls, foam) and paint around them, or wash them in their light color first; a light color over a darker wash disappears. A few small light accents on dark paint at the end may use \`medium\` "oil" (opaque, like gouache); paint them last, after all washes around them.
 - Palette: clear, fresh colors, slightly desaturated; darks from layered blues, browns and violets, not black.
-- Washes: overlap neighbouring washes so colors run into each other (wet-in-wet), instead of separate bands with paper showing between them.
+- Washes: overlap neighbouring washes so colors run into each other, instead of separate bands with paper showing between them. For soft forms (clouds, distant trees, reflections, mist) drop color into a wash while it is wet: same \`paint\` call, after the wash, with \`wet\`: true. Crisp details come after, without \`wet\` or in a later call.
 - Detail: few strokes. Wide wet washes first, then a few smaller, darker accents and thin lines at the end.
 - Focus: the main subject must still read clearly. Give it a darker, stronger layer (opacity 0.6–0.9) and a few crisp edges (hardness 0.6–1), so it stands out against the soft washes.
 - Space: leave generous areas of untouched paper, especially around the edges; the image may fade out softly instead of filling the canvas.`,
