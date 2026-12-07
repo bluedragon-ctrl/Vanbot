@@ -6,6 +6,7 @@ import {
   type SanitizedStroke,
 } from "./schema.js";
 import { DEFAULT_MEDIUM, isMedium, MEDIUM_PARAMS, type Medium } from "./media.js";
+import { isPaper, type Paper } from "./paper.js";
 
 export interface SanitizeOptions {
   canvasWidth: number;
@@ -19,7 +20,7 @@ export interface SanitizeOptions {
    * medium or the style persona's). Unset: the medium's preset defaults,
    * and medium "digital".
    */
-  defaults?: { medium?: Medium; texture?: number; load?: number };
+  defaults?: { medium?: Medium; texture?: number; load?: number; paper?: Paper };
 }
 
 export interface SanitizeResult {
@@ -101,6 +102,10 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
     texture: clamp(s.texture ?? opts.defaults?.texture ?? preset.texture, 0, 1),
   };
   if (s.color2) out.color2 = normalizeColor(s.color2);
+  // The paper only shows through textured paint; "smooth" is the default.
+  const paperIn = s.paper?.trim().toLowerCase();
+  const paper = isPaper(paperIn) ? paperIn : opts.defaults?.paper;
+  if (medium !== "digital" && paper && paper !== "smooth") out.paper = paper;
   if (s.seed !== undefined) out.seed = Math.round(clamp(s.seed, -2147483648, 2147483647));
   return out;
 }

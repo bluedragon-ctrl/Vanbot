@@ -79,7 +79,8 @@ ${MEDIA.map((m) => `- ${m}: ${MEDIUM_PARAMS[m].description}.`).join("\n")}
 - Paint effects are deterministic: the same stroke always looks the same.
 - Overriding is for contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
 - Bristle streaks follow the path, so the stroke direction shows: follow the form (horizontal for water, curving along a hill, radiating for grass and foliage).
-- A long stroke with low \`load\` breaks up at its end; for flat, even areas keep \`load\` high or use shorter strokes. Opaque strokes (opacity 1) with full load still cover what is beneath.`);
+- A long stroke with low \`load\` breaks up at its end; for flat, even areas keep \`load\` high or use shorter strokes. Opaque strokes (opacity 1) with full load still cover what is beneath.
+- Watercolor is a transparent glaze: it only darkens what is under it, even at opacity 1, so overlapping washes get darker and it cannot cover or fix earlier paint. Paint light to dark. For light details on top of darker paint (a lit window, highlights, foam, stars) set \`medium\` to \`oil\` or \`digital\` on those strokes (opaque, like gouache); only near-white watercolor still covers a little.`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid
@@ -90,7 +91,7 @@ The image of the canvas you receive may have a faint grey grid every 100 px, lab
   sections.push(`# How to paint
 
 - Work like a painter: large background areas first, then mid-size forms, then details and highlights last. Strokes are painted in the order you list them, and later strokes cover earlier ones.
-- To fix or remove something, paint over it with opaque strokes (opacity 1). To "erase", paint with the background color ${bg} at opacity 1.
+- To fix or remove something, paint over it with opaque strokes (opacity 1, not watercolor). To "erase", paint with the background color ${bg} at opacity 1.
 - Make deliberate compositions: think about where the main subject goes, its size, and the colors, light and shadow.
 - When asked to change something ("make the sun bigger", "add a boat", "make it night"), change only what was asked and keep the rest of the painting. Look at the current canvas image to see what is already there and where.
 - If an instruction is unclear, make a reasonable artistic choice.`);

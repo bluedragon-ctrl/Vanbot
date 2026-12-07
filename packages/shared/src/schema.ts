@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Medium } from "./media.js";
+import type { Paper } from "./paper.js";
 
 /**
  * Stroke schema shared by server (validation of Claude's tool output) and
@@ -50,6 +51,8 @@ export const StrokeSchema = z.object({
   load: num.optional(),
   texture: num.optional(),
   color2: ColorSchema.optional(),
+  /** Paper the stroke is painted on (see paper.ts); set by the server, not the model. */
+  paper: z.string().max(32).optional(),
   /** Extra seed for the stroke's randomness (texture pattern). */
   seed: num.optional(),
 });
@@ -80,6 +83,8 @@ export interface SanitizedStroke {
   texture: number; // 0..1
   /** Second colour streaked in along the bristles ("#rrggbb"). */
   color2?: string;
+  /** Paper tooth under the stroke; unset = "smooth". Not set on digital strokes. */
+  paper?: Paper;
   /** Extra seed (integer). */
   seed?: number;
 }

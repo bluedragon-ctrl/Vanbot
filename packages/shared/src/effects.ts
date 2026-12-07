@@ -1,6 +1,7 @@
 import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
 import { MEDIUM_PARAMS, type MediumParams } from "./media.js";
 import { fbm1D, hashString, mulberry32, noiseTile, valueNoise1D } from "./noise.js";
+import { PAPER_PARAMS, paperTile } from "./paper.js";
 import { sampleStamps, stampSpacing } from "./sampling.js";
 import type { SanitizedStroke } from "./schema.js";
 
@@ -27,6 +28,12 @@ import type { SanitizedStroke } from "./schema.js";
  *   tip outline and fades out, so ends fray like real bristles instead of
  *   showing the tip's clean geometric shape. The lift-off frays more (and
  *   more with a dry brush); it appears once the stroke is complete.
+ * - Paper (stroke.paper): a canvas-fixed tooth texture replaces the fine
+ *   grain; a dry brush skips its valleys.
+ * - Watercolor: the outline wanders (the mask is sampled through a
+ *   canvas-fixed displacement field), pigment collects at the edge (mask −
+ *   blurred mask) and settles in the paper valleys (granulation), both as
+ *   extra pigment density; the layer is composited as a multiply glaze.
  *
  * All randomness comes from seeded noise: the stroke's seed (hash of its own
  * data) for its pattern, and tiles fixed to canvas coordinates for grain, so
@@ -371,12 +378,17 @@ export function renderBristleTexture(factory: CanvasFactory, stroke: SanitizedSt
   return canvas;
 }
 
+/** ln(v / 255) for v = 0..255 (v = 0 treated as 1). */
+const LN255 = Float64Array.from({ length: 256 }, (_, v) => Math.log(Math.max(1, v) / 255));
+
 /** Shared canvas-fixed noise tiles (fine grain, mid-size edge noise, large blotches). */
 const tiles = () => ({
   fine: noiseTile(256, 2, 11, 2),
   mid: noiseTile(256, 10, 37, 2),
   low: noiseTile(512, 128, 23, 3),
 });
+/** Displacement field for the wandering watercolor edge (x and y), values 0..1. */
+const spreadTiles = () => ({ sx: noiseTile(512, 40, 101, 3), sy: noiseTile(512, 40, 103, 3) });
 
 export interface TexturedRenderDeps {
   factory: CanvasFactory;
@@ -393,6 +405,93 @@ function parseHex(color: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/**
+ * Box-blurred copy of a mask (channel 0 of RGBA data, w×h), radius ~r px,
+ * computed on a grid downsampled by `step` (clamp-to-edge). Sample it with
+ * `sampleGrid`.
+ */
+function blurMask(data: Uint8ClampedArray, w: number, h: number, r: number): { g: Float32Array; gw: number; gh: number; step: number } {
+  const step = Math.max(1, Math.floor(r / 3));
+  const gw = Math.ceil(w / step);
+  const gh = Math.ceil(h / step);
+  const g = new Float32Array(gw * gh);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      let sum = 0;
+      let cnt = 0;
+      for (let yy = y * step; yy < Math.min(h, (y + 1) * step); yy++)
+        for (let xx = x * step; xx < Math.min(w, (x + 1) * step); xx++) {
+          sum += data[(yy * w + xx) * 4];
+          cnt++;
+        }
+      g[y * gw + x] = sum / (255 * cnt);
+    }
+  }
+  const rr = Math.max(1, Math.round(r / step / 2));
+  const tmp = new Float32Array(gw * gh);
+  // Two box passes in each direction ≈ a tent filter of radius ~r.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        let sum = 0;
+        for (let k = -rr; k <= rr; k++) sum += g[y * gw + Math.min(gw - 1, Math.max(0, x + k))];
+        tmp[y * gw + x] = sum / (2 * rr + 1);
+      }
+    }
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        let sum = 0;
+        for (let k = -rr; k <= rr; k++) sum += tmp[Math.min(gh - 1, Math.max(0, y + k)) * gw + x];
+        g[y * gw + x] = sum / (2 * rr + 1);
+      }
+    }
+  }
+  return { g, gw, gh, step };
+}
+
+/** Bilinear sample of a blurred grid at layer pixel (x, y) (pixel centres at +0.5). */
+function sampleGrid(b: { g: Float32Array; gw: number; gh: number; step: number }, x: number, y: number): number {
+  const fx = Math.min(b.gw - 1, Math.max(0, x / b.step - 0.5));
+  const fy = Math.min(b.gh - 1, Math.max(0, y / b.step - 0.5));
+  const ix = Math.min(b.gw - 2, Math.floor(fx));
+  const iy = Math.min(b.gh - 2, Math.floor(fy));
+  if (ix < 0 || iy < 0) return b.g[Math.max(0, iy) * b.gw + Math.max(0, ix)];
+  const tx = fx - ix;
+  const ty = fy - iy;
+  const i = iy * b.gw + ix;
+  const top = b.g[i] + (b.g[i + 1] - b.g[i]) * tx;
+  const bot = b.g[i + b.gw] + (b.g[i + b.gw + 1] - b.g[i + b.gw]) * tx;
+  return top + (bot - top) * ty;
+}
+
+/** Bilinear sample of a mask (channel 0 of RGBA data, w×h) at (x, y), clamp-to-edge, 0..1. */
+function sampleMask(d: Uint8ClampedArray, w: number, h: number, x: number, y: number): number {
+  const fx = Math.min(w - 1, Math.max(0, x - 0.5));
+  const fy = Math.min(h - 1, Math.max(0, y - 0.5));
+  const ix = Math.floor(fx);
+  const iy = Math.floor(fy);
+  const ix1 = Math.min(w - 1, ix + 1);
+  const iy1 = Math.min(h - 1, iy + 1);
+  const tx = fx - ix;
+  const ty = fy - iy;
+  const a = d[(iy * w + ix) * 4];
+  const b = d[(iy * w + ix1) * 4];
+  const c = d[(iy1 * w + ix) * 4];
+  const e = d[(iy1 * w + ix1) * 4];
+  const top = a + (b - a) * tx;
+  const bot = c + (e - c) * tx;
+  return (top + (bot - top) * ty) / 255;
+}
+
+/**
+ * Share of a multiply stroke painted as opaque body colour: only near-white,
+ * unsaturated paint (Chinese white) covers what is under it.
+ */
+export function whiteCover(color: string): number {
+  const [r, g, b] = parseHex(color);
+  return 0.85 * smoothstep((Math.min(r, g, b) / 255 - 0.8) / 0.15);
+}
+
 /** Render a stroke with paint effects. See the module comment. */
 export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke, progress: number, deps: TexturedRenderDeps): void {
   const P = MEDIUM_PARAMS[stroke.medium];
@@ -403,6 +502,11 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
 
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
+  const ts = textureScale(stroke.texture);
+  const w0 = Math.max(stroke.width, stroke.widthEnd);
+  // Wandering edge: up to this many px in or out (the layer grows by it).
+  const spreadA = P.spread > 0 ? Math.min(18, P.spread * ts * w0) : 0;
+  const pad = spreadA > 0.5 ? Math.ceil(spreadA) + 1 : 0;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const rects: { x: number; y: number; w: number; h: number }[] = new Array(n);
   for (let i = 0; i < n; i++) {
@@ -418,10 +522,10 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
     if (y + h > y1) y1 = y + h;
     rects[i] = { x, y, w, h };
   }
-  const bx = Math.max(0, Math.floor(x0));
-  const by = Math.max(0, Math.floor(y0));
-  const bw = Math.min(W, Math.ceil(x1)) - bx;
-  const bh = Math.min(H, Math.ceil(y1)) - by;
+  const bx = Math.max(0, Math.floor(x0) - pad);
+  const by = Math.max(0, Math.floor(y0) - pad);
+  const bw = Math.min(W, Math.ceil(x1) + pad) - bx;
+  const bh = Math.min(H, Math.ceil(y1) + pad) - by;
   if (bw <= 0 || bh <= 0) return;
 
   // 1. Coverage mask (max of all stamps).
@@ -458,7 +562,6 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   const bri = bctx.getImageData(0, 0, bw, bh).data;
 
   // 3. Per pixel: colour and alpha.
-  const ts = textureScale(stroke.texture);
   const edge = Math.min(1, P.edgeNoise * ts);
   const grain = Math.min(0.95, P.grain * ts);
   const wash = Math.min(0.9, P.wash * ts);
@@ -471,6 +574,20 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   const [r2, g2, b2] = stroke.color2 ? parseHex(stroke.color2) : [r1, g1, b1];
   const mix2 = stroke.color2 ? 0.85 : 0;
   const NEUTRAL = 0.85;
+  const paperP = PAPER_PARAMS[stroke.paper ?? "smooth"];
+  const paper = paperTile(stroke.paper ?? "smooth");
+  const pgrain = Math.min(0.95, grain * (P.blend === "multiply" ? 1 : paperP.grain));
+  const wet = P.blend === "multiply";
+  const wetEdge = P.wetEdge;
+  const tooth = paper && !wet ? paperP.tooth * Math.min(1, ts) : 0;
+  const gran = P.granulation * ts * paperP.granulation;
+  const edgeDk = P.edgeDarken * ts;
+  // Pigment collects within ~this many px of the edge.
+  const blurR = Math.max(3, Math.min(20, 2 + 0.1 * w0));
+  const blurred = edgeDk > 0 ? blurMask(cov.data, bw, bh, blurR) : null;
+  const sp = spreadA > 0.5 ? spreadTiles() : null;
+  const sox = (seed >>> 3) & 511;
+  const soy = (seed >>> 13) & 511;
 
   // Ragged touch-down and lift-off (the lift-off only once the stroke is complete).
   const ends: RaggedEnd[] = [];
@@ -491,9 +608,21 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
     const rowL2 = ((gy + oy + 241) & 511) * 512;
     for (let px = 0; px < bw; px++) {
       const i = (py * bw + px) * 4;
-      let c = cd[i] / 255;
-      if (c === 0) continue; // stays transparent
       const gx = bx + px;
+      // Mask position: displaced by the wandering edge for watercolor.
+      let mx = px + 0.5;
+      let my = py + 0.5;
+      let c: number;
+      if (sp) {
+        const k = ((gy + soy) & 511) * 512 + ((gx + sox) & 511);
+        // (Value noise clusters around 0.5: stretch it, then clamp.)
+        mx += Math.max(-1, Math.min(1, (sp.sx[k] - 0.5) * 5)) * spreadA;
+        my += Math.max(-1, Math.min(1, (sp.sy[k] - 0.5) * 5)) * spreadA;
+        c = sampleMask(cd, bw, bh, mx, my);
+      } else c = cd[i] / 255;
+      if (c === 0) continue; // stays transparent
+      if (wetEdge > 0) c += wetEdge * (smoothstep(c / 0.6) - c);
+      const c0 = c;
       for (const re of ends) c *= raggedKeep(re, gx + 0.5, gy + 0.5);
       if (c === 0) continue;
       const ba = bri[i + 3] / 255;
@@ -506,11 +635,16 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
         c = clamp01(c + edge * (nz - 0.5) * 4 * c * (1 - c));
       }
       let a = c * R;
+      // Depth of the paper valley under this pixel (0..1), canvas-fixed.
+      const valley = paper ? paper[(gy & 511) * 512 + (gx & 511)] : 0;
       if (grain > 0) {
-        const g = fine[rowF + ((gx + ox + 97) & 255)];
+        // Dry paint sits on the peaks; wet paint pools in the valleys and thins on the peaks.
+        const g = paper ? (wet ? 1 - valley : valley) : fine[rowF + ((gx + ox + 97) & 255)];
         // Paper tooth: grain bites deeper where there is little paint.
-        a *= 1 - grain * g * g * (1.6 - 1.2 * R);
+        a *= 1 - pgrain * g * g * (1.6 - 1.2 * R);
       }
+      // A dry brush only touches the paper's peaks.
+      if (tooth > 0 && R < 1) a *= 1 - tooth * clamp01((1 - R) * 2.5) * smoothstep((valley - 0.25) / 0.5);
       if (wash > 0) a *= 1 - wash * low[rowL + ((gx + ox) & 511)];
 
       const m = G * mix2;
@@ -529,6 +663,20 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
         g *= k;
         b *= k;
       }
+      // Watercolor pigment density (1 = as mixed): more at the drying edge
+      // and in the paper valleys, less on the peaks. Density ρ works like ρ
+      // layers of the glaze: alpha 1 − (1 − a)^ρ, colour c·(c/255)^(ρ−1).
+      let rho = 1;
+      if (blurred) rho += edgeDk * 3 * clamp01(c0 - sampleGrid(blurred, mx, my));
+      if (gran > 0) rho += gran * ((paper ? valley : fine[rowF + ((gx + ox + 97) & 255)]) - 0.35) * 1.5;
+      if (rho !== 1) {
+        if (rho < 0.3) rho = 0.3;
+        a = 1 - Math.exp(rho * LN255[Math.max(1, Math.round((1 - a) * 255))]);
+        const e = rho - 1;
+        r *= Math.exp(e * LN255[r | 0]);
+        g *= Math.exp(e * LN255[g | 0]);
+        b *= Math.exp(e * LN255[b | 0]);
+      }
       d[i] = r;
       d[i + 1] = g;
       d[i + 2] = b;
@@ -538,8 +686,23 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
   lctx.putImageData(out, 0, 0); // replaces the mask pixels
 
   ctx.save();
-  ctx.globalAlpha = stroke.opacity;
-  ctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(layer, bx, by, bw, bh);
+  if (P.blend === "multiply") {
+    // A glaze, except for the share of near-white paint that covers.
+    const cover = whiteCover(stroke.color);
+    if (cover < 1) {
+      ctx.globalAlpha = stroke.opacity * (1 - cover);
+      ctx.globalCompositeOperation = "multiply";
+      ctx.drawImage(layer, bx, by, bw, bh);
+    }
+    if (cover > 0) {
+      ctx.globalAlpha = stroke.opacity * cover;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.drawImage(layer, bx, by, bw, bh);
+    }
+  } else {
+    ctx.globalAlpha = stroke.opacity;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(layer, bx, by, bw, bh);
+  }
   ctx.restore();
 }

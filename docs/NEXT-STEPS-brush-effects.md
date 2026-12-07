@@ -144,9 +144,9 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 - [x] README: stroke format, media, design notes.
 
 ### Phase 2: watercolor and paper
-- [ ] `blend: multiply` compositing, edge darkening, granulation, irregular spread.
-- [ ] Global paper texture (`PAPER_TEXTURE` env + persona), also used by dry brush.
-- [ ] Re-render ex3 (watercolor) and compare.
+- [x] `blend: multiply` compositing, edge darkening, granulation, irregular spread. *Also: soft watercolor edges are firmed up (`wetEdge`) so a wash keeps a visible boundary; near-white watercolor partly covers (Chinese white); prompt: watercolor is a glaze, paint light to dark, small light accents on dark paint with `oil`/`digital`.*
+- [x] Global paper texture (`PAPER_TEXTURE` env + persona `defaultPaper`: `smooth` / `cold` / `rough`), also used by dry brush. *Paper shows only through paint; background stays flat. Watercolor, pastel, naive default to `cold`.*
+- [x] Re-render ex3 (watercolor) and compare. *Oil/ink/digital on smooth paper are pixel-identical to before. A 1000 px watercolor wash costs ~230 ms/frame vs ~180 ms for oil.*
 
 ### Phase 3 (later)
 - Real wet-in-wet: a wetness map kept across strokes within one step; wet strokes diffuse into each other.
@@ -164,4 +164,4 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 ## 6. Open questions for the user
 - Classic persona: `digital` (today) or light `oil`?
 - Should the user be able to override medium in the UI (a "Medium" menu next to Style), or only via personas and the model?
-- Paper texture on by default?
+- Paper texture on by default? *Decided for now: on (cold) for watercolor, pastel and naive; off (smooth) elsewhere; `PAPER_TEXTURE` overrides.*

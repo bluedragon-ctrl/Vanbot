@@ -56,6 +56,22 @@ export interface MediumParams {
   wash: number;
   /** Low-frequency lightness variation of the colour, 0..1. */
   colorVar: number;
+
+  // --- watercolor ---
+  /**
+   * How the stroke goes onto the canvas: "source-over" = opaque body colour;
+   * "multiply" = a transparent glaze that darkens what is under it (overlaps
+   * get darker; only near-white paint still covers, like Chinese white).
+   */
+  blend: "source-over" | "multiply";
+  /** Pigment collecting at the edge of a wash as it dries (darker rim), 0..1. */
+  edgeDarken: number;
+  /** Pigment settling in the valleys of the paper, 0..1. */
+  granulation: number;
+  /** Irregular spread of the wet edge: how far the outline wanders, fraction of the width. */
+  spread: number;
+  /** Firms up soft edges (a wash keeps a visible, if soft, boundary), 0..1. */
+  wetEdge: number;
 }
 
 const NONE: Omit<MediumParams, "description"> = {
@@ -78,6 +94,11 @@ const NONE: Omit<MediumParams, "description"> = {
   grain: 0,
   wash: 0,
   colorVar: 0,
+  blend: "source-over",
+  edgeDarken: 0,
+  granulation: 0,
+  spread: 0,
+  wetEdge: 0,
 };
 
 export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
@@ -131,7 +152,7 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
     ...NONE,
     raggedStart: 0.1,
     raggedEnd: 0.14,
-    description: "transparent, uneven pigment, soft irregular edges, no bristle marks",
+    description: "transparent glazes that darken where they overlap (light paint cannot cover dark), uneven granulating pigment, irregular edges that dry darker, no bristle marks",
     load: 1,
     bristles: 14,
     bristleContrast: 0.08,
@@ -142,10 +163,15 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
     pressureOut: 0.05,
     pressureInMin: 0.9,
     pressureOutMin: 0.85,
-    edgeNoise: 0.45,
+    edgeNoise: 0.08,
     grain: 0.12,
     wash: 0.32,
     colorVar: 0.07,
+    blend: "multiply",
+    edgeDarken: 0.5,
+    granulation: 0.14,
+    spread: 0.06,
+    wetEdge: 0.5,
   },
   ink: {
     ...NONE,

@@ -140,13 +140,17 @@ export function createPainter(c: ServerConfig) {
     if (typeof input.plan === "string" && input.plan.trim()) console.log(`${tag} plan: ${input.plan.trim()}`);
 
     // Effect defaults: stroke field → call-level medium → style persona →
-    // "digital". Resolved here, so responses and saved logs carry explicit values.
+    // "digital"; paper: PAPER_TEXTURE → style persona → smooth. Resolved here, so responses and saved logs carry explicit values.
     const callMedium = typeof input.medium === "string" ? input.medium.trim().toLowerCase() : undefined;
     const { strokes, dropped, truncated } = sanitizeStrokes(input.strokes, {
       canvasWidth: c.CANVAS_WIDTH,
       canvasHeight: c.CANVAS_HEIGHT,
       maxStrokes: c.MAX_STROKES_PER_STEP,
-      defaults: { medium: isMedium(callMedium) ? callMedium : style.defaultMedium, texture: style.defaultTexture },
+      defaults: {
+        medium: isMedium(callMedium) ? callMedium : style.defaultMedium,
+        texture: style.defaultTexture,
+        paper: c.PAPER_TEXTURE ?? style.defaultPaper,
+      },
     });
     let done = input.done !== false; // missing/invalid done counts as finished
     if (message.stop_reason === "max_tokens") {

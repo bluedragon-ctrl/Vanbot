@@ -1,4 +1,5 @@
 import type { Medium } from "./media.js";
+import type { Paper } from "./paper.js";
 
 /**
  * Style personas: painting preferences Claude follows on top of the base
@@ -18,6 +19,8 @@ export interface StylePersona {
   defaultMedium: Medium;
   /** Texture for strokes that set none; unset = the medium's preset default. */
   defaultTexture?: number;
+  /** Paper for textured strokes; unset = "smooth". PAPER_TEXTURE in .env overrides it. */
+  defaultPaper?: Paper;
 }
 
 export const STYLES: readonly StylePersona[] = [
@@ -46,11 +49,13 @@ export const STYLES: readonly StylePersona[] = [
   {
     id: "watercolor",
     defaultMedium: "watercolor",
+    defaultPaper: "cold",
     name: "Watercolor",
     description: "Transparent washes, soft edges, white paper",
     guidance: `You paint like a watercolorist: transparent layers on white paper.
 - Softness: mostly soft (hardness 0–0.3) washes that bleed into each other; a few hard, crisp edges only where something needs focus.
-- Opacity: almost everything at 0.2–0.6. Build darker areas by layering several transparent washes rather than using opaque paint. Never paint white: leave the paper (the background) showing for highlights.
+- Opacity: almost everything at 0.2–0.6. Washes are glazes: every layer darkens what is under it, so build darker areas by layering a few washes, and keep the first washes light. Never paint white: leave the paper (the background) showing for highlights.
+- Order: light to dark. Plan the light parts (a white lighthouse, sunlit walls, foam) and paint around them, or wash them in their light color first; a light color over a darker wash disappears. A few small light accents on dark paint at the end may use \`medium\` "oil" (opaque, like gouache).
 - Palette: clear, fresh colors, slightly desaturated; darks from layered blues, browns and violets, not black.
 - Washes: overlap neighbouring washes so colors run into each other (wet-in-wet), instead of separate bands with paper showing between them.
 - Detail: few strokes. Wide wet washes first, then a few smaller, darker accents and thin lines at the end.
@@ -95,6 +100,7 @@ export const STYLES: readonly StylePersona[] = [
   {
     id: "pastel",
     defaultMedium: "pastel",
+    defaultPaper: "cold",
     name: "Dreamy pastel",
     description: "Soft glow, light pastel colors, low contrast",
     guidance: `You paint dreamy, soft pastel pictures.
@@ -107,6 +113,7 @@ export const STYLES: readonly StylePersona[] = [
   {
     id: "naive",
     defaultMedium: "dry",
+    defaultPaper: "cold",
     defaultTexture: 0.45,
     name: "Naive / childlike",
     description: "Simple shapes, bright colors, outlines, playful",

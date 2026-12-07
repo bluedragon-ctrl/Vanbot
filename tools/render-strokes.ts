@@ -5,7 +5,7 @@
  * Usage: npm run render -- [options] <outPrefix> <strokes1.json> [strokes2.json ...]
  * Options (defaults for strokes that do not set the field themselves, like the
  * server's resolution): --style <id> (the persona's medium and texture),
- * --medium <name>, --texture <0..1>, --load <0..1>.
+ * --medium <name>, --texture <0..1>, --load <0..1>, --paper <smooth|cold|rough>.
  * --force-medium <name> overrides the medium of every stroke.
  * Each file is a stroke array, a paint tool input ({ plan, strokes, done })
  * or a saved log ({ strokes }). Files are painted in order on one canvas.
@@ -15,7 +15,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
 import { parseArgs } from "node:util";
-import { fillBackground, findStyle, isMedium, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
+import { fillBackground, findStyle, isMedium, isPaper, type Paper, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
 
 const W = Number(process.env.CANVAS_WIDTH ?? 1024);
 const H = Number(process.env.CANVAS_HEIGHT ?? 1024);
@@ -30,20 +30,23 @@ const { values: opt, positionals } = parseArgs({
     "force-medium": { type: "string" },
     texture: { type: "string" },
     load: { type: "string" },
+    paper: { type: "string" },
   },
 });
 const [out, ...files] = positionals;
 if (!out || files.length === 0) {
-  console.error("usage: render-strokes [--style id] [--medium m] [--force-medium m] [--texture t] [--load l] <outPrefix> <strokes.json> [...]");
+  console.error("usage: render-strokes [--style id] [--medium m] [--force-medium m] [--texture t] [--load l] [--paper p] <outPrefix> <strokes.json> [...]");
   process.exit(1);
 }
 const style = opt.style ? findStyle(opt.style) : undefined;
 if (opt.style && !style) throw new Error(`unknown style ${opt.style}`);
 for (const m of [opt.medium, opt["force-medium"]]) if (m && !isMedium(m)) throw new Error(`unknown medium ${m}`);
+if (opt.paper && !isPaper(opt.paper)) throw new Error(`unknown paper ${opt.paper}`);
 const defaults = {
   medium: (opt.medium as Medium | undefined) ?? style?.defaultMedium,
   texture: opt.texture !== undefined ? Number(opt.texture) : style?.defaultTexture,
   load: opt.load !== undefined ? Number(opt.load) : undefined,
+  paper: (opt.paper as Paper | undefined) ?? style?.defaultPaper,
 };
 const canvas = createCanvas(W, H);
 const ctx = canvas.getContext("2d");
