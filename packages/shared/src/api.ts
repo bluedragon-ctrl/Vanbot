@@ -12,6 +12,8 @@ export interface PublicConfig {
   animationMsPerStroke: number;
   model: string;
   passwordRequired: boolean;
+  /** Style persona selected by default (DEFAULT_STYLE). */
+  defaultStyle: string;
 }
 
 export const PaintRequestSchema = z.object({
@@ -21,6 +23,8 @@ export const PaintRequestSchema = z.object({
   image: z.string().min(1),
   step: z.number().int().min(1),
   totalStrokesSoFar: z.number().int().min(0).default(0),
+  /** Style persona id (see STYLES); unknown or missing ids use the server default. */
+  style: z.string().max(64).optional(),
 });
 export type PaintRequest = z.input<typeof PaintRequestSchema>;
 

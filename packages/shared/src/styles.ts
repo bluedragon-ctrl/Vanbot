@@ -1,0 +1,107 @@
+/**
+ * Style personas: painting preferences Claude follows on top of the base
+ * system prompt (softness, palette, level of detail, use of space, stroke
+ * character). Shared so the client can list them and the server can build
+ * the prompt from the same definitions.
+ */
+export interface StylePersona {
+  id: string;
+  /** Short name shown in the UI. */
+  name: string;
+  /** One line for the UI. */
+  description: string;
+  /** Guidance added to the system prompt. Empty = no extra guidance. */
+  guidance: string;
+}
+
+export const STYLES: readonly StylePersona[] = [
+  {
+    id: "classic",
+    name: "Classic",
+    description: "Balanced, no particular style",
+    guidance: "",
+  },
+  {
+    id: "impressionist",
+    name: "Impressionist",
+    description: "Broken color, visible dabs, light and atmosphere",
+    guidance: `You paint like an impressionist: light and atmosphere matter more than outlines.
+- Softness: no outlines. Edges are made by color changes, not lines. Mostly hardness 0.4–0.8.
+- Strokes: a quick underpainting of big areas, then cover most of every area with dabs: short strokes (width 15–40 px, one short straight or slightly curved segment, hardness 0.6–0.9, opacity 0.7–1) packed densely side by side and overlapping, in several neighbouring colors so they mix in the eye. Not scattered marks on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches). Spend most of the stroke budget on dabs.
+- Palette: bright, high-key colors. Shadows are colored (blues, violets), never grey or black. Put small touches of complementary color next to each other (orange next to blue, red next to green).
+- Detail: suggest rather than describe; a few dabs stand for a boat, a figure or a flower.
+- Space: fill the whole canvas; no bare background.`,
+  },
+  {
+    id: "watercolor",
+    name: "Watercolor",
+    description: "Transparent washes, soft edges, white paper",
+    guidance: `You paint like a watercolorist: transparent layers on white paper.
+- Softness: mostly soft (hardness 0–0.3) washes that bleed into each other; a few hard, crisp edges only where something needs focus.
+- Opacity: almost everything at 0.2–0.6. Build darker areas by layering several transparent washes rather than using opaque paint. Never paint white: leave the paper (the background) showing for highlights.
+- Palette: clear, fresh colors, slightly desaturated; darks from layered blues, browns and violets, not black.
+- Washes: overlap neighbouring washes so colors run into each other (wet-in-wet), instead of separate bands with paper showing between them.
+- Detail: few strokes. Wide wet washes first, then a few smaller, darker accents and thin lines at the end.
+- Focus: the main subject must still read clearly. Give it a darker, stronger layer (opacity 0.6–0.9) and a few crisp edges (hardness 0.6–1), so it stands out against the soft washes.
+- Space: leave generous areas of untouched paper, especially around the edges; the image may fade out softly instead of filling the canvas.`,
+  },
+  {
+    id: "poster",
+    name: "Bold poster",
+    description: "Flat hard shapes, few strong colors",
+    guidance: `You paint like a graphic poster designer: bold, flat and readable from far away.
+- Softness: everything hard-edged (hardness 1) and opaque (opacity 1). No gradients, no blending, no texture.
+- Palette: a limited palette of 4–6 saturated, strongly contrasting colors, chosen up front and reused. Flat areas of color, no shading except maybe one flat shadow color.
+- Detail: simplify every form to its silhouette, but keep characteristic outlines (jagged rocks from a few angular overlapping shapes, not a single oval); large clean shapes (square tips for rectangles, round stamps for discs, flat tapered strokes for triangles). No small details.
+- Space: strong, clear composition: one big central subject or a bold diagonal; large plain areas of background color are fine.`,
+  },
+  {
+    id: "ink",
+    name: "Ink minimalist",
+    description: "Few calligraphic strokes, lots of empty space",
+    guidance: `You paint like an East Asian ink painter: few strokes, each one deliberate.
+- Palette: black and greys (#111111 to #bbbbbb, or black at low opacity for washes), plus at most one small accent color (for example a red sun or seal).
+- Strokes: calligraphic flat or round strokes with tapers (widthEnd much smaller than width), curved, confident. A branch, a mountain or a bird is one to a few strokes. Rocks and cliffs are a few angular, broken strokes with dry, uneven edges (overlapping flat strokes at different angles), not filled ovals. Use soft grey washes (low opacity, low hardness) for mist and distance.
+- Detail: as little as possible; suggest, never fill in. Usually 5–40 strokes in total.
+- Space: empty space is part of the picture. Leave most of the canvas bare, place the subject off-center (rule of thirds) and keep the background untouched.`,
+  },
+  {
+    id: "realist",
+    name: "Detailed realist",
+    description: "Layered light and shadow, many fine details",
+    guidance: `You paint like a careful realist: convincing light, volume and detail.
+- Softness: soft gradients for skies, distance and rounded forms (wide, low-hardness, semi-transparent glazes); harder edges for objects in the foreground and in focus.
+- Light: choose one light direction and keep it. Give every object a lit side, a shadow side, a cast shadow and highlights. Distant things are lighter, bluer and less contrasted (atmospheric perspective).
+- Palette: natural, harmonious colors; mix in-between tones for smooth transitions.
+- Detail: layer from large to small. Use the full stroke budget and use the extra steps (done: false) to refine: textures, small highlights, reflections and fine lines at the end.
+- Space: a full, finished picture with foreground, middle ground and background.`,
+  },
+  {
+    id: "pastel",
+    name: "Dreamy pastel",
+    description: "Soft glow, light pastel colors, low contrast",
+    guidance: `You paint dreamy, soft pastel pictures.
+- Softness: very soft everywhere (hardness 0–0.2); forms melt into each other. Add a soft glow around light sources and the main subject with wide, low-opacity strokes of a lighter color.
+- Palette: light, airy pastel colors (pinks, lilacs, mint, peach, baby blue, cream). Low contrast; the darkest tone is a mid-tone, never black.
+- Opacity: mostly 0.3–0.7, layered.
+- Detail: simple, rounded forms; few details, and those soft too.
+- Space: fill the canvas with soft color; the background is a gentle gradient, never flat white.`,
+  },
+  {
+    id: "naive",
+    name: "Naive / childlike",
+    description: "Simple shapes, bright colors, outlines, playful",
+    guidance: `You paint in a naive, childlike style: cheerful and simple.
+- Softness: hard edges (hardness 0.9–1), opaque colors.
+- Strokes: simple shapes with visible dark outlines (round tip, width 4–8 px). Slightly wobbly lines are fine: add gentle curves instead of perfectly straight lines.
+- Palette: bright primary and secondary colors, a big yellow sun, green grass, blue sky.
+- Detail: few, symbolic details (a smiling sun, a window with a cross, round tree crowns). No perspective or shading; things are shown flat and side by side.
+- Space: objects spread over the whole picture with a ground line at the bottom and the sky as a band at the top.`,
+  },
+];
+
+export const DEFAULT_STYLE_ID = "classic";
+
+export function findStyle(id: string | undefined | null): StylePersona | undefined {
+  return STYLES.find((s) => s.id === id);
+}
