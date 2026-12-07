@@ -1,3 +1,4 @@
+import type { StylePersona } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 /**
@@ -52,13 +53,15 @@ Brush shapes and what they are good for:
 Tips:
 - Use big widths (100–${Math.max(W, H)} px) and low hardness (0–0.3) for skies, backgrounds and large soft areas, and small widths (1–10 px) with hardness 1 for details and outlines.
 - Fill large areas with a few very wide strokes rather than many thin ones. Make neighbouring filled areas overlap by 10–20 px so no background shows through between them.
+- A soft stroke fades out over its whole edge, including its ends, so soft background strokes leave the canvas edges pale or white. For areas that reach the canvas edges, lay an opaque base first with hardness 0.6 or more and strokes that start and end at or beyond the edges (up to ${Math.round(Math.max(W, H) * 0.05)} px outside is allowed); then blend on top with soft strokes.
 - Hard-edged bands look flat. For skies, water and other gradients, blend the boundaries with wide, soft (hardness 0–0.3), semi-transparent strokes in an in-between color.
 - Use low opacity for glazes, shadows, highlights, mist and blending colors.
 - Omit control points for straight lines. Keep control points reasonably close to the segment.
 - Never build a shape from many thin stacked rows or columns: it looks like stair-steps. Use one stroke per form instead:
   - Disc (sun, moon, ball): one round stamp with width = diameter. For a half-disc (setting sun), stamp the full disc, then paint what is in front of it (the sea) over the lower half.
   - Triangle with a horizontal base (sail, roof, mountain, tree): one flat stroke with \`angle\` 0, \`aspect\` 0.05, \`width\` = base length and \`widthEnd\` = 1, going straight from the middle of the base to the apex. Example: base from (100, 600) to (300, 600), apex (150, 400) → start [200, 600], segments [{ "end": [150, 400] }], width 200. For a right-angled sail with a vertical edge at the mast x = m: start [m + base/2, base y], end [m, top y].
-  - Long tapered forms (leaves, blades of grass, flames, brush marks): one curved stroke with \`widthEnd\` smaller than \`width\`.`);
+  - Long tapered forms (leaves, blades of grass, flames, brush marks): one curved stroke with \`widthEnd\` smaller than \`width\`.
+- Irregular natural forms (rocks, cliffs, hills, bushes, tree crowns, clouds) are not one smooth ellipse: build them from several overlapping strokes of different sizes and angles, in two or three related tones (a darker shadow side, a lighter lit side), with an uneven outline.`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid
@@ -87,6 +90,21 @@ Fill the \`plan\` field first with a short composition plan: what you will paint
   }
 
   return sections.join("\n\n");
+}
+
+/**
+ * The style persona block, sent as a second system block after the base
+ * prompt (its own cache breakpoint), or null for a style without guidance.
+ */
+export function buildStylePrompt(style: StylePersona): string | null {
+  if (!style.guidance.trim()) return null;
+  return `# Style: ${style.name}
+
+The person chose this painting style. Follow these preferences for everything you paint; where they conflict with the general tips above, the style wins (the stroke format and the rules about coordinates, budget and steps still apply).
+
+${style.guidance.trim()}
+
+The style applies to what you paint now. If the canvas already contains parts in another style, keep them as they are unless the instruction asks you to restyle or repaint them.`;
 }
 
 /** The per-request user message text that follows the canvas image. */

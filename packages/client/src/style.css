@@ -136,3 +136,7 @@ textarea, input[type="text"], input[type="password"], select {
   .canvas-stack { height: auto; width: 100%; }
   .panel { flex-basis: auto; }
 }
+
+.style-row { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.style-row select { flex: 1; }
+.style-hint { margin-top: -4px; }

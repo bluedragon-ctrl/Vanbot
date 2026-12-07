@@ -65,6 +65,7 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `THINKING_BUDGET` | `0` | `0` = thinking off. `> 0` turns thinking on (see Design notes). |
 | `PLAN_FIELD` | `true` | Adds a hidden `plan` field to the tool call; it is logged on the server and never sent to the browser. |
 | `ANIMATION_MS_PER_STROKE` | `25` | Delay between strokes when animating. |
+| `DEFAULT_STYLE` | `classic` | Style persona preselected in the UI (see Style personas). |
 | `APP_PASSWORD` | | If set, every `/api` request needs it in the `x-app-password` header (the UI asks for it). |
 | `PORT` | `8787` | Server port. |
 
@@ -101,7 +102,25 @@ No `segments` means a single stamp (dot, filled circle, filled square, leaf). A 
 - **Stop** cancels the current request and the remaining steps; strokes already painted stay (Undo removes them).
 - **Undo** reverts the whole last instruction, all its steps. **Clear** wipes the canvas and the instruction history (it can be undone too).
 - **Export PNG** downloads the painting. **Save strokes** downloads the full stroke log as JSON. **Load strokes** replays such a log, or a plain array of strokes.
+- **Style** picks a style persona for the next instructions (see below). The choice is remembered in the browser, and each instruction in the list shows the style it was painted with.
 - `/test.html` is a brush test page: paste stroke JSON and press Render. It works without the API and is meant for tuning the brush engine.
+
+## Style personas
+
+A style persona is a set of painting preferences Claude follows: edge softness, palette, level of detail, use of empty space and stroke character. Pick one in the Style menu before an instruction; you can switch styles between instructions (for example a watercolor background, then ink details).
+
+| Style | Character |
+|---|---|
+| Classic | No extra guidance (the base prompt only). |
+| Impressionist | Broken color, short visible dabs, colored shadows, fills the canvas. |
+| Watercolor | Transparent soft washes, layering, white paper left bare. |
+| Bold poster | Flat, hard, opaque shapes in 4–6 strong colors, simple silhouettes. |
+| Ink minimalist | Few tapered calligraphic strokes in black and grey, lots of empty space. |
+| Detailed realist | Consistent light and shadow, atmospheric perspective, uses all steps to refine. |
+| Dreamy pastel | Very soft, light pastel colors, glows, low contrast. |
+| Naive / childlike | Bright colors, dark outlines, flat symbolic shapes. |
+
+The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, prompt guidance). To add one, add an entry there; the UI menu and the server pick it up automatically.
 
 ## Design notes
 
@@ -125,6 +144,7 @@ Choices made where the spec left room, and why.
 - Prompt caching: one `cache_control` breakpoint on the system prompt. Tools render before the system prompt, so both are cached. Everything that changes per request is in the single user message, in this order: previous instructions (text), the canvas image, then the current instruction and step.
 - Claude only ever gets the latest canvas image; earlier instructions are sent as text. Strokes loaded from a file without an instruction name are not listed as previous instructions.
 - No sampling parameters (`temperature` etc.) are sent; current models reject non-default values.
+- Style personas are a second system block after the base prompt, with its own `cache_control` breakpoint. The base prompt stays cached when you switch styles; each style gets its own cache entry. Classic adds no block. The style block says the style wins over the general tips where they conflict, and that existing parts of the painting stay as they are unless the instruction asks to restyle them. The style id is sent per request (`style` in `POST /api/paint`); unknown ids fall back to `DEFAULT_STYLE`.
 - Reported `usage.input` includes cache reads and writes; the server log shows the breakdown.
 
 **App**

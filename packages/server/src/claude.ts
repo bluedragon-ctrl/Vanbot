@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { sanitizeStrokes, type PaintResponse } from "@vanbot/shared";
+import { findStyle, sanitizeStrokes, type PaintResponse } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
-import { buildHistoryText, buildInstructionText, buildSystemPrompt } from "./prompt.js";
+import { buildHistoryText, buildInstructionText, buildStylePrompt, buildSystemPrompt } from "./prompt.js";
 
 /**
  * How to ask a given model for "thinking off / on" and whether it accepts a
@@ -48,6 +48,8 @@ export interface PaintArgs {
   imageBase64: string;
   step: number;
   totalStrokesSoFar: number;
+  /** Style persona id; unknown or missing ids use DEFAULT_STYLE. */
+  style?: string;
 }
 
 export class PaintError extends Error {
@@ -85,11 +87,18 @@ export function createPainter(c: ServerConfig) {
       },
     ];
 
+    // Tools render before the system prompt, so the first breakpoint caches both.
+    // The style block gets its own breakpoint, so switching styles still reuses
+    // the cached base prompt.
+    const style = findStyle(args.style) ?? findStyle(c.DEFAULT_STYLE)!;
+    const stylePrompt = buildStylePrompt(style);
+    const system: Anthropic.TextBlockParam[] = [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }];
+    if (stylePrompt) system.push({ type: "text", text: stylePrompt, cache_control: { type: "ephemeral" } });
+
     const params: Anthropic.MessageCreateParamsNonStreaming = {
       model: c.MODEL,
       max_tokens: c.MAX_OUTPUT_TOKENS,
-      // Tools render before the system prompt, so this breakpoint caches both.
-      system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
+      system,
       tools: [tool],
       tool_choice: policy.forceTool
         ? { type: "tool", name: PAINT_TOOL_NAME, disable_parallel_tool_use: true }
@@ -107,7 +116,7 @@ export function createPainter(c: ServerConfig) {
 
     const u = message.usage;
     const usage = { input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens };
-    const tag = `[paint step ${step}/${c.MAX_STEPS_PER_INSTRUCTION}]`;
+    const tag = `[paint step ${step}/${c.MAX_STEPS_PER_INSTRUCTION} style=${style.id}]`;
     console.log(
       `${tag} stop=${message.stop_reason} tokens in=${u.input_tokens} cache_read=${u.cache_read_input_tokens ?? 0} cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens}`,
     );
