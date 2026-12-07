@@ -150,6 +150,79 @@ describe("paint media", () => {
   });
 });
 
+/** Mean of channel `ch` over a rectangle of a canvas painted with `raw` strokes (white paper). */
+function meanAfter(raw: object[], rect: [number, number, number, number], ch = 0, size = 200): number {
+  const c = createCanvas(size, size);
+  const ctx = c.getContext("2d");
+  fillBackground(ctx as never, "#ffffff");
+  const r = createBrushRenderer(factory);
+  for (const s of sanitizeStrokes(raw, { canvasWidth: size, canvasHeight: size }).strokes) r.renderStroke(ctx as never, s);
+  const d = ctx.getImageData(...rect).data;
+  let sum = 0;
+  for (let i = ch; i < d.length; i += 4) sum += d[i];
+  return sum / (d.length / 4);
+}
+
+describe("watercolor", () => {
+  const wash = (color: string, y: number, extra: object = {}) => ({
+    medium: "watercolor",
+    color,
+    opacity: 0.6,
+    width: 50,
+    hardness: 0.8,
+    start: [20, y],
+    segments: [{ end: [180, y] }],
+    ...extra,
+  });
+
+  it("glazes: an overlap is darker than either wash, and light paint does not cover dark", () => {
+    const blue = meanAfter([wash("#4060c0", 100)], [70, 90, 60, 20], 0);
+    const twice = meanAfter([wash("#4060c0", 100), wash("#4060c0", 100, { seed: 1 })], [70, 90, 60, 20], 0);
+    expect(twice).toBeLessThan(blue - 20);
+    // Yellow over blue: the red channel stays dark (multiply never lightens).
+    const yellowOver = meanAfter([wash("#4060c0", 100), wash("#f0e060", 100, { opacity: 1 })], [70, 90, 60, 20], 0);
+    expect(yellowOver).toBeLessThan(blue + 3);
+    // Near-white paint still covers a good part, like Chinese white.
+    const whiteOver = meanAfter([wash("#4060c0", 100), wash("#ffffff", 100, { opacity: 1 })], [70, 90, 60, 20], 0);
+    expect(whiteOver).toBeGreaterThan(blue + 0.5 * (255 - blue));
+  });
+
+  it("pigment collects at the edge: the rim is darker than the middle of the wash", () => {
+    const s = [wash("#4060c0", 100, { width: 80, hardness: 1, opacity: 1 })];
+    // Rows just inside the upper edge (60..66, ±spread) vs the middle rows.
+    const rim = meanAfter(s, [60, 63, 80, 4], 0);
+    const middle = meanAfter(s, [60, 95, 80, 10], 0);
+    expect(rim).toBeLessThan(middle - 8);
+  });
+});
+
+describe("paper", () => {
+  const dry = { medium: "dry", color: "#c03030", width: 20, load: 0.3, start: [10, 100], segments: [{ end: [190, 100] }] };
+  it("is only set on textured strokes and defaults to smooth", () => {
+    const res = sanitizeStrokes(
+      [
+        { color: "#000", width: 5, start: [0, 0] },
+        { color: "#000", width: 5, start: [0, 0], medium: "oil" },
+        { color: "#000", width: 5, start: [0, 0], medium: "oil", paper: "ROUGH" },
+        { color: "#000", width: 5, start: [0, 0], medium: "oil", paper: "smooth" },
+      ],
+      { canvasWidth: 200, canvasHeight: 200, defaults: { paper: "cold" } },
+    );
+    expect(res.strokes.map((s) => s.paper)).toEqual([undefined, "cold", "rough", undefined]);
+  });
+
+  it("a rough paper breaks up a dry brush more than smooth paper", () => {
+    const covered = (paper?: string) => {
+      const d = renderPixels(paper ? { ...dry, paper } : dry);
+      let n = 0;
+      // Paint left in the dry second half of the stroke (green channel: 48 = paint, 255 = paper).
+      for (let y = 85; y < 115; y++) for (let x = 100; x < 190; x++) n += 255 - d[(y * 200 + x) * 4 + 1];
+      return n;
+    };
+    expect(covered("rough")).toBeLessThan(0.92 * covered());
+  });
+});
+
 describe("sanitizing media fields", () => {
   const o = { canvasWidth: 200, canvasHeight: 200 };
   it("fills preset defaults and clamps", () => {

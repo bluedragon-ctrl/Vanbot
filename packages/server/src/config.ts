@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
-import { DEFAULT_STYLE_ID, STYLES, type PublicConfig } from "@vanbot/shared";
+import { DEFAULT_STYLE_ID, PAPERS, STYLES, type PublicConfig } from "@vanbot/shared";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Repository root (works from both src/ and dist/). */
@@ -51,6 +51,14 @@ const EnvSchema = z.object({
     .default(DEFAULT_STYLE_ID)
     .transform((v) => v || DEFAULT_STYLE_ID)
     .pipe(z.enum(STYLES.map((s) => s.id) as [string, ...string[]])),
+  /** Paper for every textured stroke; empty = the style persona's paper. */
+  PAPER_TEXTURE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .default("")
+    .pipe(z.enum(["", ...PAPERS]))
+    .transform((v) => (v === "" ? undefined : v)),
   APP_PASSWORD: z.string().default(""),
   PORT: int(8787, 1, 65535),
 });

@@ -1,4 +1,4 @@
-import { createBrushRenderer, fillBackground, MEDIA, MEDIUM_PARAMS, sanitizeStrokes } from "@vanbot/shared";
+import { createBrushRenderer, fillBackground, MEDIA, MEDIUM_PARAMS, PAPER_PARAMS, PAPERS, sanitizeStrokes } from "@vanbot/shared";
 import { browserCanvasFactory, downloadBlob, drawGridOverlay, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG, fetchConfig } from "./config.js";
 import { parseStrokeFile } from "./stroke-file.js";
@@ -14,6 +14,7 @@ const clearFirst = $<HTMLInputElement>("clearFirst");
 const animate = $<HTMLInputElement>("animate");
 const grid = $<HTMLInputElement>("grid");
 const medium = $<HTMLSelectElement>("medium");
+const paper = $<HTMLSelectElement>("paper");
 const useTexture = $<HTMLInputElement>("useTexture");
 const texture = $<HTMLInputElement>("texture");
 const useLoad = $<HTMLInputElement>("useLoad");
@@ -25,6 +26,7 @@ const color2 = $<HTMLInputElement>("color2");
 function applyOverrides(raw: unknown[]): unknown[] {
   const o: Record<string, unknown> = {};
   if (medium.value) o.medium = medium.value;
+  if (paper.value) o.paper = paper.value;
   if (useTexture.checked) o.texture = Number(texture.value);
   if (useLoad.checked) o.load = Number(load.value);
   if (useColor2.checked) o.color2 = color2.value;
@@ -136,8 +138,15 @@ async function init() {
     opt.title = MEDIUM_PARAMS[m].description;
     medium.append(opt);
   }
+  for (const p of PAPERS) {
+    const opt = document.createElement("option");
+    opt.value = p;
+    opt.textContent = p;
+    opt.title = PAPER_PARAMS[p].description;
+    paper.append(opt);
+  }
   // Re-render on every effect change (with Clear first, so it is a live preview).
-  for (const el of [medium, useTexture, texture, useLoad, load, useColor2, color2]) {
+  for (const el of [medium, paper, useTexture, texture, useLoad, load, useColor2, color2]) {
     el.addEventListener("input", () => {
       $("textureOut").textContent = texture.value;
       $("loadOut").textContent = load.value;
