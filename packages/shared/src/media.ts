@@ -36,6 +36,12 @@ export interface MediumParams {
   pressureOutMin: number;
   /** Extra width of the paint blob at touch-down (fraction of the width). */
   blob: number;
+  /**
+   * Ragged ends: the deepest a bristle row stops short of the tip outline,
+   * as a fraction of the width, where the brush touches down / lifts off.
+   */
+  raggedStart: number;
+  raggedEnd: number;
 
   // --- paint amount ---
   /** How dry the brush gets at the end of a stroke with load 0 (0..1). */
@@ -65,6 +71,8 @@ const NONE: Omit<MediumParams, "description"> = {
   pressureInMin: 1,
   pressureOutMin: 1,
   blob: 0,
+  raggedStart: 0,
+  raggedEnd: 0,
   dryOut: 0,
   edgeNoise: 0,
   grain: 0,
@@ -79,6 +87,8 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
   },
   oil: {
     ...NONE,
+    raggedStart: 0.22,
+    raggedEnd: 0.35,
     description: "bristle streaks, a paint blob where the brush touches down, slight colour variation, runs a little dry at the end",
     load: 0.8,
     bristles: 22,
@@ -99,6 +109,8 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
   },
   dry: {
     ...NONE,
+    raggedStart: 0.3,
+    raggedEnd: 0.5,
     description: "dry brush / crayon, broken, scratchy streaks with paper showing through",
     load: 0.55,
     bristles: 26,
@@ -117,6 +129,8 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
   },
   watercolor: {
     ...NONE,
+    raggedStart: 0.1,
+    raggedEnd: 0.14,
     description: "transparent, uneven pigment, soft irregular edges, no bristle marks",
     load: 1,
     bristles: 14,
@@ -135,6 +149,8 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
   },
   ink: {
     ...NONE,
+    raggedStart: 0.1,
+    raggedEnd: 0.3,
     description: "pressed-in start, tapering lift-off, dry-brush streaks in the tail",
     load: 0.8,
     bristles: 20,
@@ -154,6 +170,8 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
   },
   pastel: {
     ...NONE,
+    raggedStart: 0.22,
+    raggedEnd: 0.28,
     description: "soft pastel / chalk, grainy paper tooth breaks up the colour, soft powdery edges",
     load: 1,
     bristles: 30,
