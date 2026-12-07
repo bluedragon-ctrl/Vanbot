@@ -1,10 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { relative } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { PaintRequestSchema, type ApiError, type PaintResponse } from "@vanbot/shared";
+import { PaintRequestSchema, type ApiError, type PaintEvent, type SanitizedStroke } from "@vanbot/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { createPainter, PaintError } from "./claude.js";
+import { stream } from "hono/streaming";
+import { createPainter, toPaintError, type PaintResult } from "./claude.js";
 import { CLIENT_DIST, hasClientBuild, publicConfig, type ServerConfig } from "./config.js";
 
 function passwordMatches(given: string, expected: string): boolean {
@@ -29,7 +30,8 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
   app.post(
     "/api/paint",
     bodyLimit({
-      maxSize: 25 * 1024 * 1024,
+      // The canvas images of earlier steps travel with every step (see StepTurn).
+      maxSize: 32 * 1024 * 1024,
       onError: (ctx) => ctx.json<ApiError>({ error: "Request too large" }, 413),
     }),
     async (ctx) => {
@@ -46,28 +48,63 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
       }
       const req = parsed.data;
       const image = req.image.replace(/^data:image\/png;base64,/, "");
-      console.log(`[paint] "${req.instruction.slice(0, 120)}" step ${req.step} style ${req.style ?? "default"}${req.medium ? ` medium ${req.medium}` : ""}${req.paper ? ` paper ${req.paper}` : ""} (previous instructions: ${req.previousInstructions.length})`);
+      console.log(
+        `[paint] "${req.instruction.slice(0, 120)}" step ${req.step} style ${req.style ?? "default"}${req.medium ? ` medium ${req.medium}` : ""}${req.paper ? ` paper ${req.paper}` : ""} (previous instructions: ${req.previousInstructions.length}, earlier steps in conversation: ${req.transcript.length})`,
+      );
+
+      // Cancel the Claude request when the browser goes away (Stop).
+      const abort = new AbortController();
+      const reqSignal = ctx.req.raw.signal;
+      if (reqSignal.aborted) abort.abort();
+      else reqSignal.addEventListener("abort", () => abort.abort(), { once: true });
+
+      const run = painter.paint(
+        {
+          instruction: req.instruction,
+          previousInstructions: req.previousInstructions,
+          imageBase64: image,
+          step: req.step,
+          totalStrokesSoFar: req.totalStrokesSoFar,
+          transcript: req.transcript,
+          style: req.style,
+          medium: req.medium,
+          paper: req.paper,
+        },
+        abort.signal,
+      );
+
+      // Errors before the first stroke still get a plain HTTP status.
+      let next: IteratorResult<SanitizedStroke, PaintResult>;
       try {
-        const result = await painter.paint(
-          {
-            instruction: req.instruction,
-            previousInstructions: req.previousInstructions,
-            imageBase64: image,
-            step: req.step,
-            totalStrokesSoFar: req.totalStrokesSoFar,
-            style: req.style,
-            medium: req.medium,
-            paper: req.paper,
-          },
-          ctx.req.raw.signal,
-        );
-        return ctx.json<PaintResponse>(result);
+        next = await run.next();
       } catch (err) {
-        const e = err instanceof PaintError ? err : new PaintError("Internal server error", 500);
+        const e = toPaintError(err);
         if (e.status !== 499) console.error(`[paint] error: ${e.message}`);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         return ctx.json<ApiError>({ error: e.message }, e.status as any);
       }
+
+      // Then newline-delimited JSON: each stroke as Claude writes it, then the end.
+      ctx.header("content-type", "application/x-ndjson; charset=utf-8");
+      ctx.header("cache-control", "no-store");
+      ctx.header("x-accel-buffering", "no"); // ask reverse proxies not to buffer
+      return stream(ctx, async (out) => {
+        out.onAbort(() => abort.abort());
+        const send = (ev: PaintEvent) => out.write(JSON.stringify(ev) + "\n");
+        try {
+          while (!next.done) {
+            await send({ type: "stroke", stroke: next.value });
+            next = await run.next();
+          }
+          const { done, usage, turn } = next.value;
+          await send({ type: "end", done, usage, turn });
+        } catch (err) {
+          const e = toPaintError(err);
+          if (e.status === 499) return;
+          console.error(`[paint] error: ${e.message}`);
+          await send({ type: "error", error: e.message, status: e.status });
+        }
+      });
     },
   );
 
