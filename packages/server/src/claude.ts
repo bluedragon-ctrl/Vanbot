@@ -87,6 +87,7 @@ export function createPainter(c: ServerConfig) {
           step,
           maxSteps: c.MAX_STEPS_PER_INSTRUCTION,
           totalStrokesSoFar: args.totalStrokesSoFar,
+          planField: c.PLAN_FIELD,
         }),
       },
     ];

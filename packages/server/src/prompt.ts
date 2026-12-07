@@ -103,7 +103,11 @@ The image of the canvas you receive may have a faint grey grid every 100 px, lab
 
 - At most ${maxStrokes} strokes per \`paint\` call; extra strokes are ignored.
 - You get up to ${maxSteps} \`paint\` call${maxSteps === 1 ? "" : "s"} (steps) per instruction. After each call the strokes are painted and, if you set \`done: false\`, you receive the updated canvas and can continue or correct.
-- Set \`done: true\` when the instruction is fulfilled. Set \`done: false\` only if more work is clearly needed. In the last step you must finish.`);
+- Set \`done: true\` when the instruction is fulfilled. Set \`done: false\` if more work is needed, or after a first step that painted a new scene or several parts, so you can review the result. In the last step you must finish.${
+    maxSteps > 1
+      ? "\n- In every step after the first, review the canvas before you paint: find the concrete flaws, then fix only those."
+      : ""
+  }`);
 
   if (c.PLAN_FIELD) {
     sections.push(`# Plan
@@ -143,18 +147,45 @@ export function buildInstructionText(args: {
   step: number;
   maxSteps: number;
   totalStrokesSoFar: number;
+  /** Whether the `paint` tool has a `plan` field to write the review into. */
+  planField?: boolean;
 }): string {
-  const { instruction, step, maxSteps, totalStrokesSoFar } = args;
+  const { instruction, step, maxSteps, totalStrokesSoFar, planField } = args;
   const lines: string[] = [];
   if (step <= 1) {
     lines.push(`Current instruction: ${instruction}`);
     lines.push("");
     lines.push(`This is step 1 of at most ${maxSteps}. The image above is the current canvas.`);
+    if (maxSteps > 1) {
+      lines.push(
+        "Unless the change is small, set done: false at the end of this step so you can review the result in the next step.",
+      );
+    }
   } else {
     lines.push(`Current instruction (continuing): ${instruction}`);
     lines.push("");
     lines.push(
-      `This is step ${step} of at most ${maxSteps}. Continue the painting; the image above is the current state after your previous ${totalStrokesSoFar} stroke${totalStrokesSoFar === 1 ? "" : "s"} for this instruction. Check what you painted, fix anything that looks wrong, and add what is missing. Build on what is there: refine, add detail and accents, and repaint an area only where it is clearly wrong.`,
+      `This is step ${step} of at most ${maxSteps}. The image above is the current state after your previous ${totalStrokesSoFar} stroke${totalStrokesSoFar === 1 ? "" : "s"} for this instruction.`,
+    );
+    lines.push("");
+    lines.push(
+      "Review first. Look at the image as a critic, compare it with the instruction and list the concrete flaws, worst first:",
+    );
+    lines.push(
+      "- parts of the instruction that are missing or do not read clearly (the subject, the mood, the light);",
+      "- marks that do not read as what they should be (snow that looks like sticks, a cloud that looks like a blob, a roof that looks flat);",
+      "- stiff, symmetric, mirrored or evenly repeated forms;",
+      "- visible seams, gaps, streaks, dry-brush tails, ragged or stair-stepped edges, stray or floating marks;",
+      "- wrong placement, size, proportion or overlap order;",
+      "- flat light, weak contrast or no clear focal point.",
+    );
+    lines.push(
+      planField
+        ? 'Write the review at the start of the `plan` field ("Review: ..."), then what you will paint to fix each flaw ("Fixes: ...").'
+        : "Decide what you will paint to fix each flaw before you list the strokes.",
+    );
+    lines.push(
+      "Then fix those flaws, worst first, and add what is still missing. Keep what already works: repaint an area only where it is wrong. Set done: true when no serious flaw is left.",
     );
   }
   if (step >= maxSteps) lines.push("This is the last step: finish the painting and set done: true.");
