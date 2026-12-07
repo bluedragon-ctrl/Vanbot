@@ -106,6 +106,27 @@ describe("paint media", () => {
       expect(sum / (d.length / 4)).toBeLessThan(45);
     }
   });
+  it("a stroke running past the canvas edge does not lift off or split inside the canvas", () => {
+    // Base layers start and end beyond the edges; their ends must stay as
+    // solid as their middle (no pale flecks at the edge).
+    const c = createCanvas(200, 200);
+    const ctx = c.getContext("2d");
+    fillBackground(ctx as never, "#ffffff");
+    const s = sanitizeStrokes(
+      [{ color: "#111111", width: 60, load: 1, medium: "oil", texture: 1, start: [-10, 100], segments: [{ end: [210, 100] }] }],
+      { canvasWidth: 200, canvasHeight: 200 },
+    ).strokes[0];
+    createBrushRenderer(factory).renderStroke(ctx as never, s);
+    const mean = (x: number) => {
+      const d = ctx.getImageData(x, 80, 12, 40).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += d[i];
+      return sum / (d.length / 4);
+    };
+    const middle = mean(94);
+    expect(mean(0)).toBeLessThan(middle + 12);
+    expect(mean(188)).toBeLessThan(middle + 12);
+  });
 });
 
 describe("sanitizing media fields", () => {

@@ -1,5 +1,5 @@
 import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
-import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp } from "./effects.js";
+import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds } from "./effects.js";
 import type { MediumParams } from "./media.js";
 import { computeStamps } from "./sampling.js";
 import type { BrushShape, SanitizedStroke } from "./schema.js";
@@ -152,8 +152,10 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
   const stampCache = lru<EffectStamp[]>(16);
   const bristles = (s: SanitizedStroke, P: MediumParams, seed: number) =>
     bristleCache(`${seed}|${s.medium}|${s.texture}`, () => renderBristleTexture(factory, s, P, seed));
-  const effStamps = (s: SanitizedStroke, P: MediumParams, seed: number) =>
-    stampCache(`${seed}|${s.medium}|${s.texture}|${s.load}`, () => effectStamps(s, P, seed));
+  const effStamps = (s: SanitizedStroke, P: MediumParams, seed: number, b?: CanvasBounds) =>
+    stampCache(`${seed}|${s.medium}|${s.texture}|${s.load}|${b ? `${b.width}x${b.height}` : ""}`, () =>
+      effectStamps(s, P, seed, b),
+    );
 
   const getTip = (p: TipParams, size: number): BrushTip => {
     const key = `${p.shape}|${p.aspect.toFixed(3)}|${p.angle.toFixed(1)}|${p.hardness.toFixed(3)}|${size}`;

@@ -126,8 +126,9 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 ## 4. Phases and tasks
 
 ### Phase 0: quick prompt fix (small, independent)
-- [ ] Add to the base prompt tips: vary size, angle, spacing and colour of repeated marks (dabs, waves, ripples, reflections); never lay them out in regular rows or grids.
-- [ ] Impressionist: dabs staggered and overlapping, densest where the subject is; refine in step 2 instead of repainting the base.
+- [x] Add to the base prompt tips: vary size, angle, spacing and colour of repeated marks (dabs, waves, ripples, reflections); never lay them out in regular rows or grids.
+- [x] Impressionist: dabs staggered and overlapping, densest where the subject is; refine in step 2 instead of repainting the base.
+- [x] Follow-up after a subagent check (4 styles × 2 steps): impressionist dab sizes fit the per-step budget and flat dabs get `aspect` 0.5–0.8; tip on keeping layer order when repainting in later steps; recipe for towers/trunks (tapered flat stroke). Engine: strokes that start or end beyond the canvas edge get no touch-down/lift-off there (pale flecks at the edges).
 
 ### Phase 1: paint feel (main work)
 - [x] `shared/src/noise.ts` (seeded PRNG + noise) + tests.
