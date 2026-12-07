@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { computeStamps, pathLength, stampSpacing } from "./sampling.js";
 import { sanitizeStroke, sanitizeStrokes } from "./sanitize.js";
-import { tipCoverage } from "./brush.js";
+import { createBrushRenderer, tipCoverage } from "./brush.js";
+import type { CanvasFactory, Context2DLike } from "./canvas-types.js";
 import type { SanitizedStroke } from "./schema.js";
 
 const opts = { canvasWidth: 1000, canvasHeight: 800 };
@@ -184,5 +185,55 @@ describe("brush tip", () => {
   it("square corners are covered, round corners are not", () => {
     expect(tipCoverage("square", 9, 9, 10, 10, 1)).toBe(1);
     expect(tipCoverage("round", 9, 9, 10, 10, 1)).toBe(0);
+  });
+});
+
+/** A fake canvas that records how many stamps are drawn onto stroke layers. */
+function fakeCanvas() {
+  const layerDraws: number[] = [];
+  const makeCtx = (width: number, height: number, onDraw?: () => void): Context2DLike => ({
+    canvas: { width, height },
+    globalAlpha: 1,
+    globalCompositeOperation: "source-over",
+    fillStyle: "",
+    imageSmoothingEnabled: true,
+    save() {},
+    restore() {},
+    clearRect() {},
+    fillRect() {},
+    drawImage() {
+      onDraw?.();
+    },
+    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (_x, _y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData() {},
+  });
+  const factory: CanvasFactory = (width, height) => {
+    const index = layerDraws.push(0) - 1;
+    const ctx = makeCtx(width, height, () => layerDraws[index]++);
+    return { width, height, getContext: () => ctx };
+  };
+  return { factory, target: makeCtx(1000, 800), layerDraws };
+}
+
+describe("partial stroke rendering", () => {
+  const s = stroke({ start: [100, 100], segments: [{ end: [600, 100] }] });
+
+  it("draws only the requested fraction of the stamps", () => {
+    const total = computeStamps(s).length;
+    const counts = [0.25, 0.5, 1].map((p) => {
+      const { factory, target, layerDraws } = fakeCanvas();
+      createBrushRenderer(factory).renderStroke(target, s, p);
+      return layerDraws[layerDraws.length - 1]; // the stroke layer (the tip is created first)
+    });
+    expect(counts[0]).toBe(Math.ceil(total * 0.25));
+    expect(counts[1]).toBe(Math.ceil(total * 0.5));
+    expect(counts[2]).toBe(total);
+  });
+
+  it("draws nothing at progress 0", () => {
+    const { factory, target, layerDraws } = fakeCanvas();
+    createBrushRenderer(factory).renderStroke(target, s, 0);
+    expect(layerDraws).toEqual([]);
   });
 });

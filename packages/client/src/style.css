@@ -137,6 +137,9 @@ textarea, input[type="text"], input[type="password"], select {
   .panel { flex-basis: auto; }
 }
 
-.style-row { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.style-row { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; white-space: nowrap; }
+.style-row select { min-width: 0; }
 .style-row select { flex: 1; }
 .style-hint { margin-top: -4px; }
+.style-row #next { padding: 5px 10px; }
+.style-row #next.waiting { border-color: var(--accent); background: var(--accent); color: #fff; }
