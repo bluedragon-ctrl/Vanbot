@@ -1,7 +1,9 @@
 import {
   createBrushRenderer,
   fillBackground,
+  findStyle,
   sanitizeStrokes,
+  STYLES,
   type PaintRequest,
   type PaintResponse,
   type PublicConfig,
@@ -30,9 +32,12 @@ const buttons = {
   load: $<HTMLButtonElement>("load"),
 };
 const loadFile = $<HTMLInputElement>("loadFile");
+const styleSelect = $<HTMLSelectElement>("style");
+const styleHint = $<HTMLParagraphElement>("styleHint");
 
 const MAX_UNDO = 30;
 const PASSWORD_KEY = "vanbot.password";
+const STYLE_KEY = "vanbot.style";
 
 /** Thrown for HTTP errors from our API. */
 class ApiError extends Error {
@@ -67,6 +72,7 @@ function updateButtons() {
   buttons.clear.disabled = busy;
   buttons.load.disabled = busy;
   buttons.save.disabled = busy || history.length === 0;
+  styleSelect.disabled = busy;
 }
 
 function renderMessages() {
@@ -85,7 +91,8 @@ function renderMessages() {
     const n = rec.steps.reduce((a, s) => a + s.length, 0);
     const meta = document.createElement("span");
     meta.className = "meta";
-    meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}`;
+    const styleName = rec.style && rec.style !== "classic" ? ` · ${findStyle(rec.style)?.name ?? rec.style}` : "";
+    meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}${styleName}`;
     div.append(meta);
     messagesEl.append(div);
   }
@@ -160,7 +167,8 @@ async function paintInstruction(instruction: string) {
 
   pushUndo();
   const previousInstructions = history.map((r) => r.instruction).filter(Boolean);
-  const record: InstructionRecord = { instruction, steps: [] };
+  const style = styleSelect.value;
+  const record: InstructionRecord = { instruction, style, steps: [] };
   history.push(record);
   renderMessages();
 
@@ -180,6 +188,7 @@ async function paintInstruction(instruction: string) {
         image: canvasToBase64Png(canvas, config.gridOverlay),
         step,
         totalStrokesSoFar: total,
+        style,
       };
       const res = await api<PaintResponse>("/api/paint", { method: "POST", body: JSON.stringify(body), signal });
       usageIn += res.usage.input;
@@ -307,7 +316,7 @@ loadFile.addEventListener("change", async () => {
   for (const item of parsed.instructions) {
     const res = sanitizeStrokes(item.strokes, { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight });
     dropped += res.dropped;
-    const rec: InstructionRecord = { instruction: item.instruction, steps: [res.strokes] };
+    const rec: InstructionRecord = { instruction: item.instruction, style: item.style, steps: [res.strokes] };
     history.push(rec);
     renderMessages();
     setStatus(`Replaying ${file.name}…`);
@@ -328,10 +337,23 @@ passwordForm.addEventListener("submit", (e) => {
   void init();
 });
 
+// ---- style personas ----
+for (const s of STYLES) styleSelect.add(new Option(s.name, s.id));
+function showStyleHint() {
+  styleHint.textContent = findStyle(styleSelect.value)?.description ?? "";
+}
+styleSelect.addEventListener("change", () => {
+  localStorage.setItem(STYLE_KEY, styleSelect.value);
+  showStyleHint();
+});
+
 // ---- startup ----
 async function init() {
   try {
     config = { ...DEFAULT_CONFIG, ...(await api<Partial<PublicConfig>>("/api/config")) };
+    const saved = localStorage.getItem(STYLE_KEY);
+    styleSelect.value = findStyle(saved) ? saved! : findStyle(config.defaultStyle) ? config.defaultStyle : STYLES[0].id;
+    showStyleHint();
     setStatus(`Ready · ${config.canvasWidth}×${config.canvasHeight}${config.model ? ` · ${config.model}` : ""}`);
   } catch (err) {
     setStatus(`${(err as Error).message} (using default settings)`, true);

@@ -3,6 +3,8 @@ import type { SanitizedStroke } from "@vanbot/shared";
 /** One user instruction with the strokes of all its steps. */
 export interface InstructionRecord {
   instruction: string;
+  /** Style persona id used for this instruction. */
+  style?: string;
   steps: SanitizedStroke[][];
 }
 
@@ -16,7 +18,7 @@ export interface StrokeLogFile {
 
 export interface ParsedStrokeFile {
   /** Instructions if the file is a full log, otherwise a single unnamed one. */
-  instructions: { instruction: string; strokes: unknown[] }[];
+  instructions: { instruction: string; style?: string; strokes: unknown[] }[];
   background?: string;
 }
 
@@ -33,10 +35,14 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
       return {
         background: typeof canvas?.background === "string" ? canvas.background : undefined,
         instructions: o.instructions.map((rec) => {
-          const r = (rec ?? {}) as { instruction?: unknown; steps?: unknown; strokes?: unknown };
+          const r = (rec ?? {}) as { instruction?: unknown; style?: unknown; steps?: unknown; strokes?: unknown };
           const steps = Array.isArray(r.steps) ? r.steps : [];
           const strokes = Array.isArray(r.strokes) ? r.strokes : steps.flatMap((s) => (Array.isArray(s) ? s : []));
-          return { instruction: typeof r.instruction === "string" ? r.instruction : "", strokes };
+          return {
+            instruction: typeof r.instruction === "string" ? r.instruction : "",
+            style: typeof r.style === "string" ? r.style : undefined,
+            strokes,
+          };
         }),
       };
     }

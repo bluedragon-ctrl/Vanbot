@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
-import type { PublicConfig } from "@vanbot/shared";
+import { DEFAULT_STYLE_ID, STYLES, type PublicConfig } from "@vanbot/shared";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Repository root (works from both src/ and dist/). */
@@ -44,6 +44,13 @@ const EnvSchema = z.object({
   THINKING_BUDGET: int(0, 0, 128000),
   PLAN_FIELD: bool.default(true),
   ANIMATION_MS_PER_STROKE: int(25, 0, 5000),
+  DEFAULT_STYLE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .default(DEFAULT_STYLE_ID)
+    .transform((v) => v || DEFAULT_STYLE_ID)
+    .pipe(z.enum(STYLES.map((s) => s.id) as [string, ...string[]])),
   APP_PASSWORD: z.string().default(""),
   PORT: int(8787, 1, 65535),
 });
@@ -72,6 +79,7 @@ export function publicConfig(c: ServerConfig = config): PublicConfig {
     animationMsPerStroke: c.ANIMATION_MS_PER_STROKE,
     model: c.MODEL,
     passwordRequired: c.APP_PASSWORD !== "",
+    defaultStyle: c.DEFAULT_STYLE,
   };
 }
 

@@ -10,6 +10,7 @@ export const DEFAULT_CONFIG: PublicConfig = {
   animationMsPerStroke: 25,
   model: "",
   passwordRequired: false,
+  defaultStyle: "classic",
 };
 
 /** Fetch the server's public config. */
