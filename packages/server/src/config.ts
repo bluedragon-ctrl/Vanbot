@@ -1,0 +1,80 @@
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+import { z } from "zod";
+import type { PublicConfig } from "@vanbot/shared";
+
+const here = dirname(fileURLToPath(import.meta.url));
+/** Repository root (works from both src/ and dist/). */
+export const REPO_ROOT = resolve(here, "../../..");
+
+dotenv.config({ path: resolve(REPO_ROOT, ".env"), quiet: true });
+
+const bool = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .transform((v) => ["1", "true", "yes", "on"].includes(v));
+const int = (def: number, min: number, max: number) =>
+  z.string().trim().default(String(def)).transform((v, ctx) => {
+    const n = Number(v === "" ? def : v);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      ctx.addIssue({ code: "custom", message: `must be an integer between ${min} and ${max}` });
+      return z.NEVER;
+    }
+    return n;
+  });
+
+const EnvSchema = z.object({
+  ANTHROPIC_API_KEY: z.string().trim().default(""),
+  MODEL: z.string().trim().default("claude-haiku-5-5").transform((v) => v || "claude-haiku-5-5"),
+  CANVAS_WIDTH: int(1024, 64, 4096),
+  CANVAS_HEIGHT: int(1024, 64, 4096),
+  BACKGROUND_COLOR: z
+    .string()
+    .trim()
+    .default("#ffffff")
+    .transform((v) => v || "#ffffff")
+    .pipe(z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be #rrggbb")),
+  MAX_STROKES_PER_STEP: int(150, 1, 2000),
+  MAX_STEPS_PER_INSTRUCTION: int(3, 1, 20),
+  MAX_OUTPUT_TOKENS: int(16000, 256, 128000),
+  GRID_OVERLAY: bool.default(true),
+  THINKING_BUDGET: int(0, 0, 128000),
+  PLAN_FIELD: bool.default(true),
+  ANIMATION_MS_PER_STROKE: int(25, 0, 5000),
+  APP_PASSWORD: z.string().default(""),
+  PORT: int(8787, 1, 65535),
+});
+
+export type ServerConfig = z.output<typeof EnvSchema>;
+
+function loadConfig(): ServerConfig {
+  const parsed = EnvSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
+    throw new Error(`Invalid configuration in .env:\n${msg}`);
+  }
+  return parsed.data;
+}
+
+export const config = loadConfig();
+
+export function publicConfig(c: ServerConfig = config): PublicConfig {
+  return {
+    canvasWidth: c.CANVAS_WIDTH,
+    canvasHeight: c.CANVAS_HEIGHT,
+    backgroundColor: c.BACKGROUND_COLOR.toLowerCase(),
+    maxStrokesPerStep: c.MAX_STROKES_PER_STEP,
+    maxStepsPerInstruction: c.MAX_STEPS_PER_INSTRUCTION,
+    gridOverlay: c.GRID_OVERLAY,
+    animationMsPerStroke: c.ANIMATION_MS_PER_STROKE,
+    model: c.MODEL,
+    passwordRequired: c.APP_PASSWORD !== "",
+  };
+}
+
+/** Built client, served in production. */
+export const CLIENT_DIST = resolve(REPO_ROOT, "packages/client/dist");
+export const hasClientBuild = () => existsSync(resolve(CLIENT_DIST, "index.html"));
