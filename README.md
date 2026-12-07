@@ -1,5 +1,150 @@
 # VanBot
 
-A browser chatbot where you type painting instructions and Claude paints them on a canvas with a virtual brush.
+A browser chatbot that paints. You type painting instructions ("paint a sunset over the sea", "make the sun bigger", "add a boat") and Claude paints them on a canvas.
 
-Work in progress.
+Claude does not produce SVG or images. It controls a virtual brush: each response is a list of brush strokes (color, opacity, width, tip shape, Bézier path) that the app renders with its own stamping brush engine. Claude sees the current canvas as an image and replies only with strokes. Claude's text is never shown, and only Claude paints; the user just gives instructions.
+
+## How it works
+
+```
+browser (packages/client)                  server (packages/server)              Anthropic API
+───────────────────────────                ────────────────────────              ─────────────
+canvas → PNG (+ faint grid) ── POST /api/paint ─▶ system prompt (cached)
+previous instructions (text)                  + previous instructions (text)
+current instruction, step n                   + canvas image + instruction ─────▶ Claude calls
+                                              sanitize strokes ◀──────────────── `paint` tool
+animate strokes one by one ◀── strokes, done
+done = false? → next step with the new canvas (up to MAX_STEPS_PER_INSTRUCTION)
+```
+
+- `packages/shared`: stroke schema (zod), sanitizing, arc-length Bézier sampling (bezier-js) and the brush engine. It uses no DOM globals: the renderer takes a 2D context and a canvas factory, so it can later run server-side with `@napi-rs/canvas` or `skia-canvas`.
+- `packages/server`: Node + Hono + `@anthropic-ai/sdk`. It is stateless; the client holds all state.
+- `packages/client`: Vite + vanilla TypeScript. The chat UI is at `/`, and a brush test page that works without the API is at `/test.html`.
+
+## Setup
+
+Requires Node 20+.
+
+```bash
+npm install
+cp .env.example .env      # then put your API key in .env
+npm run dev               # server on :8787, client on http://localhost:5173
+```
+
+Get an API key at <https://platform.claude.com/> and set `ANTHROPIC_API_KEY` in `.env`. The key lives only in `.env`, which git ignores; never commit it.
+
+To check the API setup with one real request (costs one small call):
+
+```bash
+npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
+```
+
+## Scripts (repo root)
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | API server (tsx watch) and Vite dev server together; Vite proxies `/api` to the server. Open http://localhost:5173. |
+| `npm run build` | Builds `shared`, then the client (to `packages/client/dist`), then the server (to `packages/server/dist`). |
+| `npm start` | Production: one server on `PORT` serving both the built client and the API. Run `npm run build` first. |
+| `npm test` | Unit tests (vitest) for `shared`. |
+| `npm run typecheck` | Type-checks all packages. |
+| `npm run smoke -w @vanbot/server` | One real paint call using the `.env` settings. |
+
+## Settings (`.env`)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | | Your Anthropic API key (server only). |
+| `MODEL` | `claude-haiku-5-5` | Claude model ID. |
+| `CANVAS_WIDTH`, `CANVAS_HEIGHT` | `1024` | Canvas size in px (also the coordinate system Claude paints in). |
+| `BACKGROUND_COLOR` | `#ffffff` | Canvas background, and the color Claude uses to "erase". |
+| `MAX_STROKES_PER_STEP` | `150` | Strokes per Claude call; extra strokes are dropped. |
+| `MAX_STEPS_PER_INSTRUCTION` | `3` | Automatic continue rounds per instruction (Claude sets `done: false` to get another look). |
+| `MAX_OUTPUT_TOKENS` | `16000` | `max_tokens` per call. |
+| `GRID_OVERLAY` | `true` | Draw a faint labelled 100 px grid on the image sent to Claude (never on the visible canvas). |
+| `THINKING_BUDGET` | `0` | `0` = thinking off. `> 0` turns thinking on (see Design notes). |
+| `PLAN_FIELD` | `true` | Adds a hidden `plan` field to the tool call; it is logged on the server and never sent to the browser. |
+| `ANIMATION_MS_PER_STROKE` | `25` | Delay between strokes when animating. |
+| `APP_PASSWORD` | | If set, every `/api` request needs it in the `x-app-password` header (the UI asks for it). |
+| `PORT` | `8787` | Server port. |
+
+The client reads canvas size, background, limits and animation speed from `GET /api/config`, so `.env` is the single source of truth.
+
+### Switching from Haiku to Sonnet
+
+Set `MODEL=claude-sonnet-5-5` in `.env` and restart the server. Nothing else needs to change. The server adapts the request to the model (see Design notes): Sonnet 5.5 doesn't accept a forced `tool_choice` or `thinking: disabled`, so VanBot uses `tool_choice: auto` with a prompt instruction to always call `paint`, and `between_tools` thinking. Sonnet costs more per token than Haiku, so check the token counts the server logs and shows in the status line.
+
+## Stroke format
+
+Points are `[x, y]` pixel coordinates, origin top-left.
+
+```ts
+interface Stroke {
+  shape?: "round" | "square" | "flat" | "ellipse"; // default "round"
+  color: string;           // "#rrggbb"
+  opacity?: number;        // 0..1, default 1
+  width: number;           // brush size in px
+  widthEnd?: number;       // linear taper to this width
+  aspect?: number;         // tip height/width for flat (0.25) / ellipse (0.5)
+  angle?: number;          // tip rotation in degrees (clockwise), fixed to the canvas
+  hardness?: number;       // 0 = very soft edge, 1 = sharp (default)
+  start: [number, number];
+  segments?: { c1?: [number, number]; c2?: [number, number]; end: [number, number] }[];
+}
+```
+
+No `segments` means a single stamp (dot, filled circle, filled square, leaf). A segment without `c1`/`c2` is a straight line. See `examples/` for stroke files; paste them into `/test.html` or load them with "Load strokes".
+
+## Using the app
+
+- Type an instruction and press Enter (Shift+Enter for a new line). The status line shows progress, e.g. "Painting… step 2/3 · 47 strokes".
+- **Stop** cancels the current request and the remaining steps; strokes already painted stay (Undo removes them).
+- **Undo** reverts the whole last instruction, all its steps. **Clear** wipes the canvas and the instruction history (it can be undone too).
+- **Export PNG** downloads the painting. **Save strokes** downloads the full stroke log as JSON. **Load strokes** replays such a log, or a plain array of strokes.
+- `/test.html` is a brush test page: paste stroke JSON and press Render. It works without the API and is meant for tuning the brush engine.
+
+## Design notes
+
+Choices made where the spec left room, and why.
+
+**Brush engine**
+- Stamps within one stroke are combined with *max coverage*, not stacked with alpha: the tip is pre-rendered as a grey coverage mask, the stamps are drawn with the `lighten` blend onto a black layer, and the layer is then turned into the stroke color with coverage as alpha. Overlapping stamps never get darker, and soft edges stay soft (plain alpha stacking makes soft brushes almost hard after a few overlaps). The layer is composited with `globalAlpha = opacity`, as the spec asks.
+- Stamp spacing is `max(1, size × 0.15)` with `size` = the tip's *smaller* dimension (`width × aspect` for flat and ellipse tips), capped at `sqrt(0.4 × size)` for large tips. Without this, thin flat tips leave a sawtooth and big round tips leave visible scallops or banding.
+- Tip masks are cached (LRU, 64 entries) and rendered at the stroke's largest width, up to 512 px; bigger brushes scale that mask up (edges of huge hard brushes are therefore slightly blurred).
+- Soft square/flat tips use a separable falloff (like a blurred rectangle, with rounded soft corners); round/ellipse tips use a radial falloff.
+- `angle` is clockwise in degrees (y points down); 0 means the tip's long side is horizontal. An `aspect` above 1 is turned into `1/aspect` with the angle rotated by 90°. Aspect is clamped to 0.02–1, and is ignored for round and square tips.
+- If only one of `c1`/`c2` is given, it is used for both control points.
+- Points are clamped to the canvas plus a margin of 5% of the larger side, so strokes can start just off-canvas.
+- During development the client and server use `@vanbot/shared`'s TypeScript sources directly through a `source` export condition (no build step); production uses the compiled `dist`.
+
+**Claude requests** (checked against the installed SDK types and the current Anthropic docs, December 2026)
+- A single `paint` tool with input `{ plan?, strokes, done }`. The JSON schema is hand-written for readable descriptions and mirrors the zod schema. Strict tool mode is off, because the server sanitizes anyway and drops only invalid strokes.
+- Current models reject the old `budget_tokens` thinking, so `THINKING_BUDGET > 0` means *adaptive thinking* on current models; the number is only used as `budget_tokens` on pre-4.6 models such as `claude-haiku-4-5`. With thinking on, `tool_choice` is `auto` and the prompt tells Claude to always call `paint`.
+- With `THINKING_BUDGET=0`, thinking is turned off in the form the model accepts: `disabled` (Haiku 5.5 and most models), `between_tools` (Sonnet 5.5), or not at all (Opus 5.5 and Fable can't turn thinking off, so the request omits it). The tool is forced (`tool_choice: {type: "tool"}`) where the model allows it; Opus 5.5, Sonnet 5.5 and Fable 5.1+ reject forced tool choice, so they get `auto` + the prompt instruction. These rules live in `modelPolicy()` in `packages/server/src/claude.ts`.
+- A response without a `paint` call counts as zero strokes and `done: true`. A missing or invalid `done` counts as `true`. If the response hits `max_tokens`, the strokes received are kept and `done` is forced to `false`, so the next step can continue. A `refusal` stop reason is reported to the client as an error.
+- Prompt caching: one `cache_control` breakpoint on the system prompt. Tools render before the system prompt, so both are cached. Everything that changes per request is in the single user message, in this order: previous instructions (text), the canvas image, then the current instruction and step.
+- Claude only ever gets the latest canvas image; earlier instructions are sent as text. Strokes loaded from a file without an instruction name are not listed as previous instructions.
+- No sampling parameters (`temperature` etc.) are sent; current models reject non-default values.
+- Reported `usage.input` includes cache reads and writes; the server log shows the breakdown.
+
+**App**
+- The server is stateless and checks `step` against `MAX_STEPS_PER_INSTRUCTION`. The step loop runs in the client.
+- Each instruction is one undo entry (canvas snapshot + history), up to 30 entries. Clear and Load are undoable the same way.
+- Loading a saved log replaces the painting (background + all strokes); loading a plain stroke array paints on top of the current canvas.
+- The app password is kept in `sessionStorage` and sent as `x-app-password`; it is compared in constant time. The `/api/config` endpoint is protected too, so the UI asks for the password on the first 401.
+- The client sanitizes server strokes again before rendering; the schema is shared.
+- `npm start` serves `packages/client/dist` whenever it exists, so build first.
+
+## Later (not in v1, nothing blocks them)
+
+Streaming strokes while Claude generates them, server-side rendering (the brush engine is already DOM-free), saving paintings on the server, paint effects and textures (new optional stroke fields with defaults), an eraser mode, rate limiting, user painting.
+
+## Troubleshooting
+
+- `Error 401: Password required`: enter `APP_PASSWORD` in the password field.
+- `The server's Anthropic API key is missing or invalid`: set `ANTHROPIC_API_KEY` in `.env` and restart.
+- If `npm install` fails with an internal npm error (`Cannot read properties of null (reading 'edgesOut')`), run `npm install --legacy-peer-deps` once.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
