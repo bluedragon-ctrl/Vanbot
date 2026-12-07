@@ -4,7 +4,7 @@
  * `texture`, `color2`); the tuning lives here.
  */
 
-export const MEDIA = ["digital", "oil", "dry", "watercolor", "ink", "pastel"] as const;
+export const MEDIA = ["digital", "oil", "dry", "watercolor", "ink", "pastel", "charcoal", "pencil"] as const;
 export type Medium = (typeof MEDIA)[number];
 
 export interface MediumParams {
@@ -79,6 +79,17 @@ export interface MediumParams {
    * ridges, lumps), 0..1. Lit from the upper left.
    */
   impasto: number;
+
+  // --- dry drawing media ---
+  /**
+   * Pigment catches only on the peaks of the paper (charcoal, graphite):
+   * where the stroke is light (soft edge, low opacity of the mark) the
+   * valleys stay white, so tone breaks into speckles of paper; full pressure
+   * fills nearly all of it. 0..1. Soft, wide strokes (smudges) show less.
+   */
+  dryTooth: number;
+  /** Dry tooth on smooth paper: coarse (a cold-pressed tooth, for charcoal) or fine (a pixel or two, for pencil). */
+  dryToothCoarse: boolean;
 }
 
 const NONE: Omit<MediumParams, "description"> = {
@@ -107,6 +118,8 @@ const NONE: Omit<MediumParams, "description"> = {
   spread: 0,
   wetEdge: 0,
   impasto: 0,
+  dryTooth: 0,
+  dryToothCoarse: false,
 };
 
 export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
@@ -222,6 +235,48 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
     edgeNoise: 0.65,
     grain: 0.55,
     colorVar: 0.04,
+  },
+  charcoal: {
+    ...NONE,
+    raggedStart: 0.25,
+    raggedEnd: 0.35,
+    description: "charcoal stick: deep, velvety blacks, the paper tooth shows through as speckles, dusty soft edges, smudges into soft tones when wide and soft",
+    load: 1,
+    bristles: 34,
+    bristleContrast: 0.07,
+    bristleColorVar: 0.04,
+    jitterPos: 0.02,
+    jitterWidth: 0.06,
+    pressureIn: 0.06,
+    pressureOut: 0.1,
+    pressureInMin: 0.8,
+    pressureOutMin: 0.7,
+    edgeNoise: 0.75,
+    grain: 0.15,
+    dryTooth: 0.8,
+    dryToothCoarse: true,
+    wash: 0.12,
+    colorVar: 0.03,
+  },
+  pencil: {
+    ...NONE,
+    raggedStart: 0.15,
+    raggedEnd: 0.25,
+    description: "graphite or coloured pencil: thin, grainy lines that taper and lighten at the ends; tone is built up by hatching and layering, never in flat fills",
+    load: 1,
+    bristles: 40,
+    bristleContrast: 0.12,
+    bristleColorVar: 0.05,
+    jitterPos: 0.01,
+    jitterWidth: 0.04,
+    pressureIn: 0.12,
+    pressureOut: 0.2,
+    pressureInMin: 0.5,
+    pressureOutMin: 0.35,
+    edgeNoise: 0.4,
+    grain: 0.2,
+    dryTooth: 0.7,
+    colorVar: 0.02,
   },
 };
 

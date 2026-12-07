@@ -2,7 +2,7 @@ import type { CanvasFactory, CanvasLike, Context2DLike, ImageDataLike } from "./
 import { MEDIUM_PARAMS, type MediumParams } from "./media.js";
 import { fbm1D, hashString, mulberry32, noiseTile, valueNoise1D } from "./noise.js";
 import { renderCoverage } from "./mask.js";
-import { PAPER_PARAMS, paperTile } from "./paper.js";
+import { fineToothTile, PAPER_PARAMS, paperTile } from "./paper.js";
 import { sampleStamps, stampSpacing } from "./sampling.js";
 import type { SanitizedStroke } from "./schema.js";
 
@@ -39,6 +39,8 @@ import type { SanitizedStroke } from "./schema.js";
  *   paper wet (deps.wet), the mask is mixed with a widely blurred, warped copy
  *   of itself, so the paint bleeds softly into the wet area and stops at its
  *   edge. Finished watercolor and wet strokes write their coverage to the map.
+ * - Dry drawing media (charcoal, pencil): pigment sticks to the peaks of the
+ *   paper; the lighter the mark at a pixel, the more valleys stay white.
  * - Impasto (oil, dry): a height field (coverage × bristle density + lumps)
  *   shades every pixel by its slope towards a light in the upper left.
  *
@@ -859,6 +861,16 @@ function paintLayer(
       }
     }
   }
+  // Dry drawing media: the paper's peaks take the pigment. A soft, wide stroke
+  // is a smudge (rubbed in): less tooth.
+  // markK: 1 = a drawn mark (hard or thin), 0 = a smudge (soft and wide).
+  const markK = smoothstep(stroke.hardness / 0.6 + (1 - clamp01(w0 / 100)));
+  const dryTooth = P.dryTooth > 0 ? Math.min(1, P.dryTooth * ts) * (0.12 + 0.88 * markK) : 0;
+  // A mark's opacity is how hard it is pressed; a smudge's is how much tone is rubbed in.
+  const pressure = 1 - markK * 0.6 * (1 - stroke.opacity);
+  const toothT = dryTooth > 0 ? (paper ?? (P.dryToothCoarse ? paperTile("cold") : fineToothTile())) : null;
+  // Thin lines are pressed harder per pixel (and their antialiased coverage never reaches 1).
+  const thinPress = 0.12 * (1 - clamp01((w0 - 2) / 8));
   const sox = (seed >>> 3) & 511;
   const soy = (seed >>> 13) & 511;
 
@@ -932,6 +944,12 @@ function paintLayer(
       // A dry brush only touches the paper's peaks.
       if (tooth > 0 && R < 1) a *= 1 - tooth * clamp01((1 - R) * 2.5) * smoothstep((valley - 0.25) / 0.5);
       if (wash > 0) a *= 1 - wash * low[rowL + ((gx + ox) & 511)];
+      if (toothT) {
+        // Valleys deeper than the pressure reaches stay white (a faint mark = light pressure).
+        const tv = toothT[(gy & 511) * 512 + (gx & 511)];
+        const reach = 0.1 + thinPress + 1.2 * a * pressure;
+        a *= 1 - dryTooth * (1 - smoothstep((reach - tv) / 0.18));
+      }
 
       const m = G * mix2;
       let r = r1 + (r2 - r1) * m;

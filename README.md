@@ -97,7 +97,7 @@ interface Stroke {
   start: [number, number];
   segments?: { c1?: [number, number]; c2?: [number, number]; end: [number, number] }[];
   // Paint effects (all optional, see "Paint media" below)
-  medium?: "digital" | "oil" | "dry" | "watercolor" | "ink" | "pastel";
+  medium?: "digital" | "oil" | "dry" | "watercolor" | "ink" | "pastel" | "charcoal" | "pencil";
   load?: number;           // 0..1 paint on the brush; low = dry-brush tail. Default per medium
   texture?: number;        // 0..1 bristle streaks / grain / ragged edges. Default per style or 0.5
   color2?: string;         // second "#rrggbb" streaked in along the bristles
@@ -137,8 +137,10 @@ The **Medium** and **Paper** menus below Style override the style's defaults for
 | Detailed realist | Consistent light and shadow, atmospheric perspective, uses all steps to refine. |
 | Dreamy pastel | Very soft, light pastel colors, glows, low contrast. |
 | Naive / childlike | Bright colors, dark outlines, flat symbolic shapes. |
+| Pencil sketch | Graphite greys: light construction lines, varied line weight, hatching and cross-hatching, smudged soft tone, white paper for highlights. |
+| Charcoal drawing | Big masses of tone smudged into soft transitions, gestural lines, velvety blacks, strong light and shadow. |
 
-Each persona also has a default paint medium (and optionally a texture strength): classic oil (texture 0.3), impressionist oil (0.75), watercolor watercolor, poster digital, ink ink, realist oil (0.25), pastel pastel, naive dry (0.45). Watercolor, pastel and naive paint on cold-pressed paper (`defaultPaper`).
+Each persona also has a default paint medium (and optionally a texture strength): classic oil (texture 0.3), impressionist oil (0.75), watercolor watercolor, poster digital, ink ink, realist oil (0.25), pastel pastel, naive dry (0.45), pencil pencil, charcoal charcoal. Watercolor, pastel, naive, pencil and charcoal draw on cold-pressed paper (`defaultPaper`).
 
 The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, prompt guidance, default medium). To add one, add an entry there; the UI menu and the server pick it up automatically.
 
@@ -154,10 +156,12 @@ Strokes are painted in a *medium* that makes them look like real paint instead o
 | `watercolor` | Transparent glazes (multiply: overlaps get darker, light paint cannot cover dark; only near-white still covers a little), irregular wandering edges that dry darker, pigment granulating in the paper's valleys, uneven blotches, no bristle marks. |
 | `ink` | Pressed-in start, tapering lift-off, dry-brush streaks in the tail. |
 | `pastel` | Grainy paper tooth, powdery edges. |
+| `charcoal` | Dry drawing medium: pigment catches on the peaks of the paper (`dryTooth`), so light marks and soft edges break into white speckles while firm marks give deep, velvety black; dusty edges, coarse tooth even on smooth paper. Wide, soft strokes read as smudged tone (less tooth). |
+| `pencil` | Graphite or coloured pencil: like charcoal, but a fine tooth, thin lines that taper and lighten at the ends, faint streaks along the stroke. Low opacity counts as light pressure (grainier). Tone from hatching or soft smudges. |
 
 Defaults are resolved on the server: stroke field → call-level `medium` → the style persona's `defaultMedium` / `defaultTexture` → `digital`. Server responses and saved logs therefore carry explicit values; old logs without `medium` render exactly as before.
 
-**Paper.** Textured strokes carry a `paper`: `smooth` (default, fine even grain), `cold` (cold-pressed, visible tooth) or `rough`. The paper is fixed to canvas coordinates and shows only through paint: grain, dry-brush strokes skipping its valleys, and watercolor granulation; the background stays flat. The server sets it: the Paper menu, else `PAPER_TEXTURE` in `.env` for every style, else the persona's `defaultPaper` (watercolor, pastel and naive: `cold`). The model does not choose it.
+**Paper.** Textured strokes carry a `paper`: `smooth` (default, fine even grain), `cold` (cold-pressed, visible tooth) or `rough`. The paper is fixed to canvas coordinates and shows only through paint: grain, dry-brush strokes skipping its valleys, and watercolor granulation; the background stays flat. The server sets it: the Paper menu, else `PAPER_TEXTURE` in `.env` for every style, else the persona's `defaultPaper` (watercolor, pastel, naive, pencil and charcoal: `cold`). The model does not choose it.
 
 **Wet-in-wet.** Watercolor leaves the paper wet until the end of the step (one `paint` call). A watercolor or ink stroke with `wet: true` painted into that wet area bleeds into it with a soft, feathery front and stops where the wet area ends; on dry paper it looks as without `wet`. Paint from earlier steps has dried, so the client calls `BrushRenderer.dry()` at every step (also on replay, load, undo and clear). Saved stroke logs keep their steps, so loading a log repaints it the same way.
 

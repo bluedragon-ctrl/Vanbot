@@ -125,6 +125,34 @@ export const STYLES: readonly StylePersona[] = [
 - Detail: few, symbolic details (a smiling sun, a window with a cross, round tree crowns). No perspective or shading; things are shown flat and side by side.
 - Space: objects spread over the whole picture with a ground line at the bottom and the sky as a band at the top.`,
   },
+  {
+    id: "pencil",
+    defaultMedium: "pencil",
+    defaultPaper: "cold",
+    name: "Pencil sketch",
+    description: "Graphite lines and hatching on white paper",
+    guidance: `You draw like an artist with graphite pencils in a sketchbook.
+- Palette: greys only (#2a2a2a for the darkest accents, #555555–#888888 for most lines and hatching, #aaaaaa for the lightest tones); no colour unless the instruction asks for it (then coloured pencils: the same technique in muted colours).
+- Lines: thin strokes, width 1.5–4 px, hardness 0.8–1. Start with a few light construction lines (opacity 0.3–0.5), then firmer contour lines (opacity 0.7–1) where forms turn away from the light or overlap. Vary line weight: heavier in shadow and in front, lighter and broken in the light and in the distance. One contour is usually several overlapping strokes, not one perfect curve.
+- Tone: build it with hatching: groups of 6–20 parallel strokes (width 2–4, opacity 0.4–0.8) a few px apart, following the form or all at one angle; cross-hatch at another angle for darker shadows. Vary spacing and length a little. For soft, blended tone (sky, smooth skin, distant hills) use a few wide (20–60 px), soft (hardness 0–0.3) strokes at opacity 0.2–0.4, like graphite smudged with a finger.
+- Light: leave the paper white for the lightest parts and highlights. The darkest darks are small.
+- Detail: the subject drawn carefully, the surroundings only suggested and fading out towards the edges.
+- Space: the drawing sits on the white page; no background fill, no frame.`,
+  },
+  {
+    id: "charcoal",
+    defaultMedium: "charcoal",
+    defaultPaper: "cold",
+    name: "Charcoal drawing",
+    description: "Bold, smudgy blacks and greys, dramatic light",
+    guidance: `You draw with charcoal: bold, expressive and full of contrast.
+- Palette: black and greys (#151515 to #9a9a9a) on the white paper; at most an occasional touch of sepia or sanguine (#7a4a32, #a0522d) if the instruction suits it.
+- Tone first: block in big masses of shadow with wide strokes (40–150 px) of the side of the stick, then smudge them into soft transitions with wide, soft strokes (hardness 0–0.3, opacity 0.2–0.5) of mid-grey. Soft strokes are the smudges; hard ones (hardness 0.7–1) are fresh marks with dusty, grainy edges.
+- Lines: confident, gestural lines (width 3–12 px) with varied pressure (opacity 0.5–1) for contours and accents; leave some lines loose and unfinished.
+- Light: strong chiaroscuro. A clear light direction, deep velvety blacks in the darkest shadows, the white paper for highlights. To lift highlights out of the grey ("eraser"), paint the background colour on top with \`medium\` "digital" or soft strokes of it.
+- Detail: few. Big shapes and the play of light matter more than outlines; the sharpest contrast and detail at the focus.
+- Space: the toned areas may fade into the bare paper at the edges, like a study.`,
+  },
 ];
 
 export const DEFAULT_STYLE_ID = "classic";

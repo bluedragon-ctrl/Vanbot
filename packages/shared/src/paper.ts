@@ -63,3 +63,26 @@ export function paperTile(paper: Paper): Float32Array | null {
   cache.set(paper, t);
   return t;
 }
+
+let toothCache: Float32Array | null = null;
+
+/**
+ * Fine tooth of the paper for dry drawing media (charcoal, pencil) on
+ * smooth paper: valley depth 0..1 like `paperTile`, but only a pixel or two
+ * across. On cold and rough paper they use the paper's own tile.
+ */
+export function fineToothTile(): Float32Array {
+  if (toothCache) return toothCache;
+  const S = PAPER_TILE;
+  const a = makeNoiseTile(S, 2, 4091, 1);
+  const b = makeNoiseTile(S, 4, 4093, 1);
+  const t = new Float32Array(S * S);
+  for (let i = 0; i < t.length; i++) {
+    const h = 0.7 * a[i] + 0.3 * b[i];
+    const v = 0.5 - (h - 0.5) * 2.2;
+    const c = v < 0 ? 0 : v > 1 ? 1 : v;
+    t[i] = c * c * (3 - 2 * c);
+  }
+  toothCache = t;
+  return t;
+}
