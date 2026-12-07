@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { MEDIA } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 export const PAINT_TOOL_NAME = "paint";
@@ -24,6 +25,10 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
       aspect: { type: "number", description: "Tip height/width ratio for flat (default 0.25) and ellipse (default 0.5)" },
       angle: { type: "number", description: "Tip rotation in degrees, clockwise; default 0" },
       hardness: { type: "number", description: "0 = very soft edge, 1 = sharp edge (default)" },
+      medium: { type: "string", enum: [...MEDIA], description: "Paint medium for this stroke; default: the call's medium, else the style's" },
+      load: { type: "number", description: "0..1 paint on the brush; low = runs dry early (dry-brush tail). Default per medium" },
+      texture: { type: "number", description: "0..1 strength of bristle streaks / grain / ragged edges. Default per style" },
+      color2: { type: "string", description: 'Optional second "#rrggbb" loaded on the brush, streaked in along the bristles' },
       start: point("[x, y] start point"),
       segments: {
         type: "array",
@@ -49,6 +54,11 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
       description: "Short composition plan for this call with rough coordinates. Not shown to the user.",
     };
   }
+  properties.medium = {
+    type: "string",
+    enum: [...MEDIA],
+    description: "Optional default medium for all strokes of this call that do not set their own.",
+  };
   properties.strokes = {
     type: "array",
     description: `Brush strokes, painted in order (max ${c.MAX_STROKES_PER_STEP}).`,

@@ -26,6 +26,9 @@ export interface Context2DLike {
   // implementations, whose drawImage overloads use their own image types.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   drawImage(image: any, dx: number, dy: number, dw: number, dh: number): void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  drawImage(image: any, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
   createImageData(w: number, h: number): ImageDataLike;
   getImageData(x: number, y: number, w: number, h: number): ImageDataLike;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

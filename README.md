@@ -49,6 +49,8 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `npm test` | Unit tests (vitest) for `shared`. |
 | `npm run typecheck` | Type-checks all packages. |
 | `npm run smoke -w @vanbot/server` | One real paint call using the `.env` settings. |
+| `npm run render -- [--style id] [--medium m] <out> a.json [b.json ...]` | Renders stroke files headlessly in Node with the brush engine; writes `<out>.png` and `<out>-grid.png`. Options set effect defaults like the server does (see Paint media). |
+| `npm run dump-prompts -- <dir> [maxSteps]` | Writes the full system prompt for each style to `<dir>/system-<style>.md`. |
 
 ## Settings (`.env`)
 
@@ -91,8 +93,16 @@ interface Stroke {
   hardness?: number;       // 0 = very soft edge, 1 = sharp (default)
   start: [number, number];
   segments?: { c1?: [number, number]; c2?: [number, number]; end: [number, number] }[];
+  // Paint effects (all optional, see "Paint media" below)
+  medium?: "digital" | "oil" | "dry" | "watercolor" | "ink" | "pastel";
+  load?: number;           // 0..1 paint on the brush; low = dry-brush tail. Default per medium
+  texture?: number;        // 0..1 bristle streaks / grain / ragged edges. Default per style or 0.5
+  color2?: string;         // second "#rrggbb" streaked in along the bristles
+  seed?: number;           // extra seed for the texture pattern
 }
 ```
+
+The `paint` tool input may also carry a call-level `medium` for all its strokes.
 
 No `segments` means a single stamp (dot, filled circle, filled square, leaf). A segment without `c1`/`c2` is a straight line. See `examples/` for stroke files; paste them into `/test.html` or load them with "Load strokes".
 
@@ -122,7 +132,26 @@ A style persona is a set of painting preferences Claude follows: edge softness, 
 | Dreamy pastel | Very soft, light pastel colors, glows, low contrast. |
 | Naive / childlike | Bright colors, dark outlines, flat symbolic shapes. |
 
-The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, prompt guidance). To add one, add an entry there; the UI menu and the server pick it up automatically.
+Each persona also has a default paint medium (and optionally a texture strength): classic oil (texture 0.3), impressionist oil (0.75), watercolor watercolor, poster digital, ink ink, realist oil (0.25), pastel pastel, naive dry (0.45).
+
+The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, prompt guidance, default medium). To add one, add an entry there; the UI menu and the server pick it up automatically.
+
+## Paint media
+
+Strokes are painted in a *medium* that makes them look like real paint instead of flat digital shapes. Presets live in `packages/shared/src/media.ts`; the model only picks `medium`, `load`, `texture` and `color2`.
+
+| Medium | Look |
+|---|---|
+| `digital` | Flat colour, smooth edges: exactly the pre-media engine (pinned by a pixel-hash test). Default when nothing is set. |
+| `oil` | Bristle streaks along the path, paint blob at touch-down, slight colour variation, runs a little dry at the end. |
+| `dry` | Dry brush / crayon: scratchy broken streaks, paper grain. |
+| `watercolor` | Uneven pigment blotches, soft ragged edges, no bristle marks. (Glazing, edge darkening and granulation are Phase 2.) |
+| `ink` | Pressed-in start, tapering lift-off, dry-brush streaks in the tail. |
+| `pastel` | Grainy paper tooth, powdery edges. |
+
+Defaults are resolved on the server: stroke field → call-level `medium` → the style persona's `defaultMedium` / `defaultTexture` → `digital`. Server responses and saved logs therefore carry explicit values; old logs without `medium` render exactly as before.
+
+Tune presets on `/test.html` (Medium, Texture, Load and Color 2 controls override every stroke) or headlessly: `npm run render -- --style impressionist out ex.json`, or `--medium m` / `--force-medium m` / `--texture t` / `--load l`.
 
 ## Design notes
 
@@ -131,6 +160,8 @@ Choices made where the spec left room, and why.
 **Brush engine**
 - Stamps within one stroke are combined with *max coverage*, not stacked with alpha: the tip is pre-rendered as a grey coverage mask, the stamps are drawn with the `lighten` blend onto a black layer, and the layer is then turned into the stroke color with coverage as alpha. Overlapping stamps never get darker, and soft edges stay soft (plain alpha stacking makes soft brushes almost hard after a few overlaps). The layer is composited with `globalAlpha = opacity`, as the spec asks.
 - Stamp spacing is `max(1, size × 0.15)` with `size` = the tip's *smaller* dimension (`width × aspect` for flat and ellipse tips), capped at `sqrt(0.4 × size)` for large tips. Without this, thin flat tips leave a sawtooth and big round tips leave visible scallops or banding.
+- Paint effects (`packages/shared/src/effects.ts`, every medium but `digital`): stamps get a pressure ramp, a touch-down blob and a slow seeded wobble of position and width, plus a *dryness* (lift-off and the paint load running out, which only sets in on strokes several brush widths long and not on very wide brushes). A second layer holds a seeded 1D bristle profile across the brush, drawn as short strips rotated to the path at every stamp and scaled to the stamp's smooth width, so bristles converge on tapers. Its channels carry paint density (gaps widen with dryness), where `color2` is loaded, and per-bristle lightness. Strips are feathered along the path and drawn in order, so dryness changes blend smoothly. Per pixel: alpha = coverage × bristle density with edge noise, paper grain and wash blotches; colour gets low-frequency and per-bristle lightness variation. All randomness is seeded: the pattern from a hash of the stroke's own data (+ `seed`), grain from noise tiles fixed to canvas coordinates. The same stroke always gives the same pixels, and a partially drawn stroke is a prefix of the full one. Effect stamps and bristle textures are cached per stroke for animation.
+- Cost: an ordinary 60 px stroke takes ~8 ms per render with effects vs ~3 ms digital (Node, @napi-rs/canvas). A 1000 px wash takes ~120 ms vs ~88 ms digital, so gradual drawing of huge washes is not smooth; the stamp pass over the large mask dominates for both and is the place to optimise (e.g. a reduced-resolution mask for huge soft strokes).
 - Tip masks are cached (LRU, 64 entries) and rendered at the stroke's largest width, up to 512 px; bigger brushes scale that mask up (edges of huge hard brushes are therefore slightly blurred).
 - Soft square/flat tips use a separable falloff (like a blurred rectangle, with rounded soft corners); round/ellipse tips use a radial falloff.
 - `angle` is clockwise in degrees (y points down); 0 means the tip's long side is horizontal. An `aspect` above 1 is turned into `1/aspect` with the angle rotated by 90°. Aspect is clamped to 0.02–1, and is ignored for round and square tips.
@@ -160,7 +191,7 @@ Choices made where the spec left room, and why.
 
 ## Later (not in v1, nothing blocks them)
 
-Streaming strokes while Claude generates them, server-side rendering (the brush engine is already DOM-free), saving paintings on the server, paint effects and textures (new optional stroke fields with defaults), an eraser mode, rate limiting, user painting.
+Streaming strokes while Claude generates them, server-side rendering (the brush engine is already DOM-free), saving paintings on the server, watercolor glazing / paper texture (Phase 2 in `docs/NEXT-STEPS-brush-effects.md`), an eraser mode, rate limiting, user painting.
 
 ## Troubleshooting
 

@@ -21,6 +21,7 @@
     "zod": "^4.1.11"
   },
   "devDependencies": {
-    "vitest": "^4.0.0"
+    "vitest": "^4.0.0",
+    "@napi-rs/canvas": "^1.2.1"
   }
 }

@@ -143,3 +143,16 @@ textarea, input[type="text"], input[type="password"], select {
 .style-hint { margin-top: -4px; }
 .style-row #next { padding: 5px 10px; }
 .style-row #next.waiting { border-color: var(--accent); background: var(--accent); color: #fff; }
+
+.test-page fieldset.media {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border: 1px solid var(--border, #ccc);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+.test-page fieldset.media input[type="range"] {
+  vertical-align: middle;
+  width: 8rem;
+}

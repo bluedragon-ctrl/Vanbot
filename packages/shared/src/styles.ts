@@ -1,3 +1,5 @@
+import type { Medium } from "./media.js";
+
 /**
  * Style personas: painting preferences Claude follows on top of the base
  * system prompt (softness, palette, level of detail, use of space, stroke
@@ -12,28 +14,37 @@ export interface StylePersona {
   description: string;
   /** Guidance added to the system prompt. Empty = no extra guidance. */
   guidance: string;
+  /** Medium for strokes that set none (and no call-level medium is given). */
+  defaultMedium: Medium;
+  /** Texture for strokes that set none; unset = the medium's preset default. */
+  defaultTexture?: number;
 }
 
 export const STYLES: readonly StylePersona[] = [
   {
     id: "classic",
+    defaultMedium: "oil",
+    defaultTexture: 0.3,
     name: "Classic",
     description: "Balanced, no particular style",
     guidance: "",
   },
   {
     id: "impressionist",
+    defaultMedium: "oil",
+    defaultTexture: 0.75,
     name: "Impressionist",
     description: "Broken color, visible dabs, light and atmosphere",
     guidance: `You paint like an impressionist: light and atmosphere matter more than outlines.
 - Softness: no outlines. Edges are made by color changes, not lines. Mostly hardness 0.4–0.8.
-- Strokes: a quick underpainting of big areas, then cover most of every area with dabs: short strokes (width 15–40 px, one short straight or slightly curved segment, hardness 0.6–0.9, opacity 0.7–1) packed densely side by side and overlapping, mostly with flat or square tips. Dab colors stay close to the local color of the area (a little lighter, darker, warmer or cooler), with only occasional contrasting accents, so they mix in the eye. Not scattered confetti on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches). Spend most of the stroke budget on dabs.
+- Strokes: a quick underpainting of big areas, then cover most of every area with dabs: short strokes (width 15–40 px, one short straight or slightly curved segment, hardness 0.6–0.9, opacity 0.7–1) packed densely side by side and overlapping, mostly with flat or square tips. Dab colors stay close to the local color of the area (a little lighter, darker, warmer or cooler), with only occasional contrasting accents, so they mix in the eye. Not scattered confetti on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches); the bristle streaks show it. Use \`color2\` for some dabs to put two related colors side by side in one mark. Spend most of the stroke budget on dabs.
 - Palette: bright, high-key colors. Shadows are colored (blues, violets), never grey or black. Put small touches of complementary color next to each other (orange next to blue, red next to green).
 - Detail: suggest rather than describe; a few dabs stand for a boat, a figure or a flower.
 - Space: fill the whole canvas; no bare background.`,
   },
   {
     id: "watercolor",
+    defaultMedium: "watercolor",
     name: "Watercolor",
     description: "Transparent washes, soft edges, white paper",
     guidance: `You paint like a watercolorist: transparent layers on white paper.
@@ -47,6 +58,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "poster",
+    defaultMedium: "digital",
     name: "Bold poster",
     description: "Flat hard shapes, few strong colors",
     guidance: `You paint like a graphic poster designer: bold, flat and readable from far away.
@@ -57,16 +69,19 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "ink",
+    defaultMedium: "ink",
     name: "Ink minimalist",
     description: "Few calligraphic strokes, lots of empty space",
     guidance: `You paint like an East Asian ink painter: few strokes, each one deliberate.
 - Palette: black and greys (#111111 to #bbbbbb, or black at low opacity for washes), plus at most one small accent color (for example a red sun or seal).
-- Strokes: calligraphic flat or round strokes with tapers (widthEnd much smaller than width), curved, confident. A branch, a mountain or a bird is one to a few strokes. Rocks and cliffs are a few angular, broken strokes with dry, uneven edges (overlapping flat strokes at different angles), not filled ovals. Use soft grey washes (low opacity, low hardness) for mist and distance.
+- Strokes: calligraphic flat or round strokes with tapers (widthEnd much smaller than width), curved, confident. A branch, a mountain or a bird is one to a few strokes. Rocks and cliffs are a few angular, broken strokes with dry, uneven edges (overlapping flat strokes at different angles, low \`load\` so they break up), not filled ovals. Use soft grey washes (low opacity, low hardness) for mist and distance.
 - Detail: as little as possible; suggest, never fill in. Usually 5–40 strokes in total.
 - Space: empty space is part of the picture. Leave most of the canvas bare, place the subject off-center (rule of thirds) and keep the background untouched.`,
   },
   {
     id: "realist",
+    defaultMedium: "oil",
+    defaultTexture: 0.25,
     name: "Detailed realist",
     description: "Layered light and shadow, many fine details",
     guidance: `You paint like a careful realist: convincing light, volume and detail.
@@ -78,6 +93,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "pastel",
+    defaultMedium: "pastel",
     name: "Dreamy pastel",
     description: "Soft glow, light pastel colors, low contrast",
     guidance: `You paint dreamy, soft pastel pictures.
@@ -89,6 +105,8 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "naive",
+    defaultMedium: "dry",
+    defaultTexture: 0.45,
     name: "Naive / childlike",
     description: "Simple shapes, bright colors, outlines, playful",
     guidance: `You paint in a naive, childlike style: cheerful and simple.

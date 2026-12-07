@@ -1,0 +1,30 @@
+{
+"plan": "Strengthen focus: crisp tower with tapered cream body and red bands (hardness 0.9), darker cliff layers with firmer rock edges so the tower sits on rock, darker stormy cloud masses above, deeper sea troughs and a few more wave arcs with paper-white foam gaps at the cliff base.",
+"strokes": [
+{"color":"#5a5f7c","width":140,"start":[80,170],"segments":[{"c1":[200,140],"c2":[320,200],"end":[470,170]}],"opacity":0.4,"hardness":0.15},
+{"color":"#4d5270","width":120,"start":[560,120],"segments":[{"c1":[680,100],"c2":[780,150],"end":[920,120]}],"opacity":0.4,"hardness":0.15},
+{"color":"#6a6585","width":110,"start":[250,260],"segments":[{"c1":[330,240],"c2":[420,280],"end":[520,250]}],"opacity":0.35,"hardness":0.2},
+{"color":"#4a4f6b","width":90,"start":[700,250],"segments":[{"c1":[780,230],"c2":[850,270],"end":[930,240]}],"opacity":0.35,"hardness":0.2},
+{"color":"#5a4f55","width":150,"start":[440,690],"segments":[{"c1":[520,640],"c2":[600,620],"end":[680,630]}],"opacity":0.5,"hardness":0.5},
+{"color":"#4a3f47","width":130,"start":[700,690],"segments":[{"c1":[780,640],"c2":[860,650],"end":[930,700]}],"opacity":0.5,"hardness":0.5},
+{"color":"#7a6a60","width":70,"start":[540,610],"segments":[{"c1":[580,595],"c2":[640,595],"end":[700,615]}],"opacity":0.6,"hardness":0.7},
+{"color":"#3f3744","width":50,"widthEnd":20,"start":[640,700],"segments":[{"c1":[700,680],"c2":[760,690],"end":[800,720]}],"opacity":0.6,"hardness":0.8},
+{"color":"#3f3744","width":40,"widthEnd":14,"start":[480,720],"segments":[{"c1":[520,700],"c2":[570,700],"end":[620,725]}],"opacity":0.6,"hardness":0.8},
+{"color":"#c9bca8","width":92,"widthEnd":64,"start":[620,595],"segments":[{"end":[620,345]}],"opacity":0.7,"hardness":0.95},
+{"color":"#b0453f","width":84,"start":[620,526],"segments":[{"end":[620,526]}],"shape":"flat","aspect":0.28,"opacity":0.75,"hardness":0.9},
+{"color":"#b0453f","width":76,"start":[620,452],"segments":[{"end":[620,452]}],"shape":"flat","aspect":0.28,"opacity":0.75,"hardness":0.9},
+{"color":"#b0453f","width":70,"start":[620,382],"segments":[{"end":[620,382]}],"shape":"flat","aspect":0.25,"opacity":0.75,"hardness":0.9},
+{"color":"#6f6678","width":24,"widthEnd":16,"start":[655,590],"segments":[{"end":[652,352]}],"opacity":0.4,"hardness":0.6},
+{"color":"#3d3a4d","width":64,"start":[620,326],"segments":[],"shape":"square","opacity":0.8,"hardness":1},
+{"color":"#e3b95a","width":26,"start":[620,326],"segments":[],"shape":"square","opacity":0.8,"hardness":0.9},
+{"color":"#4a4658","width":86,"start":[620,356],"segments":[],"shape":"flat","aspect":0.07,"opacity":0.85,"hardness":1},
+{"color":"#a3443f","width":92,"start":[620,300],"segments":[{"end":[620,248]}],"shape":"flat","aspect":0.05,"widthEnd":1,"opacity":0.85,"hardness":1},
+{"color":"#4a6682","width":110,"start":[-30,830],"segments":[{"c1":[200,800],"c2":[400,850],"end":[600,820]}],"opacity":0.4,"hardness":0.2},
+{"color":"#3f5675","width":100,"start":[500,880],"segments":[{"c1":[650,850],"c2":[850,900],"end":[1050,860]}],"opacity":0.45,"hardness":0.2},
+{"color":"#3d4f6e","width":32,"widthEnd":5,"start":[640,880],"segments":[{"c1":[720,845],"c2":[820,845],"end":[920,885]}],"opacity":0.55,"hardness":0.6},
+{"color":"#3d4f6e","width":28,"widthEnd":5,"start":[820,780],"segments":[{"c1":[880,755],"c2":[950,760],"end":[1010,790]}],"opacity":0.5,"hardness":0.6},
+{"color":"#4a5d7c","width":26,"widthEnd":4,"start":[40,760],"segments":[{"c1":[100,735],"c2":[170,735],"end":[240,765]}],"opacity":0.5,"hardness":0.6},
+{"color":"#5a7f8a","width":60,"start":[430,775],"segments":[{"c1":[490,760],"c2":[560,770],"end":[620,790]}],"opacity":0.3,"hardness":0.25}
+],
+"done": true
+}

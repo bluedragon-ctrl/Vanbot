@@ -1,0 +1,20 @@
+{"plan": "Red moon stamp upper-left (330,240, d170) with faint grey halo wash. Heron right of center, facing left: grey ellipse body at (650,560), S-curved tapered neck up to head (540,330), thin beak to the left, two thin legs down to water at y~860. Faint grey wash for water/mist at the base. Tall tapered ink reeds in front of legs, a few lighter ones behind, leaning slightly. Most of the canvas bare.", "strokes": [
+{"color":"#111111","width":260,"start":[330,240],"opacity":0.06,"hardness":0,"shape":"round"},
+{"color":"#b3261e","width":170,"start":[330,240],"opacity":0.95,"hardness":0.9,"shape":"round"},
+{"color":"#111111","width":420,"start":[300,880],"segments":[{"end":[900,880]}],"opacity":0.07,"hardness":0,"shape":"flat","aspect":0.2},
+{"color":"#555555","width":90,"start":[600,590],"segments":[{"c1":[650,540],"c2":[720,560],"end":[790,620]}],"widthEnd":6,"opacity":0.85,"shape":"ellipse","aspect":0.5,"angle":25},
+{"color":"#333333","width":95,"start":[605,585],"segments":[{"c1":[640,545],"c2":[690,540],"end":[730,560]}],"widthEnd":40,"opacity":0.8,"shape":"ellipse","aspect":0.55,"angle":20},
+{"color":"#111111","width":26,"start":[610,555],"segments":[{"c1":[560,520],"c2":[640,440],"end":[565,360]}],"widthEnd":10,"opacity":1,"shape":"round"},
+{"color":"#111111","width":22,"start":[566,362],"segments":[{"c1":[550,335],"c2":[535,325],"end":[530,322]}],"widthEnd":16,"opacity":1,"shape":"round"},
+{"color":"#111111","width":9,"start":[530,324],"segments":[{"c1":[500,332],"c2":[470,344],"end":[430,360]}],"widthEnd":1,"opacity":1,"shape":"round"},
+{"color":"#111111","width":14,"start":[535,318],"segments":[{"c1":[560,300],"c2":[590,295],"end":[625,300]}],"widthEnd":1,"opacity":0.9,"shape":"round"},
+{"color":"#111111","width":8,"start":[650,620],"segments":[{"c1":[650,700],"c2":[645,780],"end":[640,870]}],"widthEnd":4,"opacity":1,"shape":"round"},
+{"color":"#111111","width":7,"start":[675,620],"segments":[{"c1":[690,700],"c2":[700,780],"end":[705,860]}],"widthEnd":3,"opacity":1,"shape":"round"},
+{"color":"#aaaaaa","width":12,"start":[480,960],"segments":[{"c1":[490,780],"c2":[470,600],"end":[455,430]}],"widthEnd":1,"opacity":0.6,"shape":"round"},
+{"color":"#aaaaaa","width":10,"start":[850,960],"segments":[{"c1":[855,800],"c2":[870,650],"end":[895,520]}],"widthEnd":1,"opacity":0.6,"shape":"round"},
+{"color":"#111111","width":16,"start":[560,990],"segments":[{"c1":[570,820],"c2":[585,660],"end":[560,480]}],"widthEnd":1,"opacity":1,"shape":"round"},
+{"color":"#222222","width":14,"start":[740,1000],"segments":[{"c1":[735,830],"c2":[760,680],"end":[790,540]}],"widthEnd":1,"opacity":1,"shape":"round"},
+{"color":"#111111","width":18,"start":[690,1000],"segments":[{"c1":[690,900],"c2":[670,820],"end":[655,740]}],"widthEnd":1,"opacity":1,"shape":"round"},
+{"color":"#444444","width":10,"start":[800,990],"segments":[{"c1":[810,900],"c2":[820,820],"end":[845,740]}],"widthEnd":1,"opacity":0.85,"shape":"round"},
+{"color":"#111111","width":28,"start":[620,885],"segments":[{"end":[720,885]}],"widthEnd":28,"opacity":0.35,"hardness":0.3,"shape":"flat","aspect":0.12}
+], "done": true}

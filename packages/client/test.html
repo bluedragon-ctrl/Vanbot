@@ -24,6 +24,15 @@
           <label class="check"><input type="checkbox" id="animate" /> Animate</label>
           <label class="check"><input type="checkbox" id="grid" /> Grid preview</label>
         </div>
+        <fieldset class="media">
+          <legend>Paint effects (override every stroke)</legend>
+          <label>Medium
+            <select id="medium"><option value="">– from JSON –</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="useTexture" /> Texture <input type="range" id="texture" min="0" max="1" step="0.05" value="0.5" /> <output id="textureOut">0.5</output></label>
+          <label class="check"><input type="checkbox" id="useLoad" /> Load <input type="range" id="load" min="0" max="1" step="0.05" value="0.8" /> <output id="loadOut">0.8</output></label>
+          <label class="check"><input type="checkbox" id="useColor2" /> Color 2 <input type="color" id="color2" value="#e0c040" /></label>
+        </fieldset>
         <div class="row">
           <button id="clear">Clear</button>
           <button id="export">Export PNG</button>

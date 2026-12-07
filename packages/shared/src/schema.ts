@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Medium } from "./media.js";
 
 /**
  * Stroke schema shared by server (validation of Claude's tool output) and
@@ -42,6 +43,15 @@ export const StrokeSchema = z.object({
   hardness: num.optional(),
   start: PointSchema,
   segments: z.array(SegmentSchema).optional(),
+  // Paint effects (see media.ts). All optional; no medium = "digital" = flat
+  // digital paint exactly as before effects existed.
+  /** One of MEDIA; unknown names fall back to the default medium in sanitize. */
+  medium: z.string().max(32).optional(),
+  load: num.optional(),
+  texture: num.optional(),
+  color2: ColorSchema.optional(),
+  /** Extra seed for the stroke's randomness (texture pattern). */
+  seed: num.optional(),
 });
 
 export type Segment = z.infer<typeof SegmentSchema>;
@@ -65,6 +75,13 @@ export interface SanitizedStroke {
   hardness: number; // 0..1
   start: Point;
   segments: SanitizedSegment[];
+  medium: Medium;
+  load: number; // 0..1
+  texture: number; // 0..1
+  /** Second colour streaked in along the bristles ("#rrggbb"). */
+  color2?: string;
+  /** Extra seed (integer). */
+  seed?: number;
 }
 
 export const DEFAULT_ASPECT: Record<BrushShape, number> = {

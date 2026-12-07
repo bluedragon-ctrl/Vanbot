@@ -1,0 +1,12 @@
+{"plan": "Fix: paint over the stray pale blob at (180,700) with sea blue and add subtle ripple lines; reshape hull into a curved boat with a lighter rim; add soft glitter streaks near the boat reflection. Finish.", "strokes": [
+{"color":"#27497c","width":120,"hardness":0.5,"start":[60,700],"segments":[{"end":[310,700]}]},
+{"color":"#27497c","width":60,"hardness":0.4,"opacity":0.8,"start":[60,690],"segments":[{"end":[310,690]}]},
+{"color":"#6a84b0","width":3,"opacity":0.7,"start":[100,700],"segments":[{"c1":[140,694],"c2":[190,706],"end":[260,698]}]},
+{"color":"#1d3a6a","width":60,"hardness":0.3,"opacity":0.8,"start":[600,735],"segments":[{"end":[800,735]}]},
+{"color":"#2a1a22","width":130,"shape":"ellipse","aspect":0.22,"start":[700,716]},
+{"color":"#2a1a22","width":150,"shape":"flat","aspect":0.1,"widthEnd":110,"start":[640,719],"segments":[{"c1":[680,726],"c2":[730,726],"end":[765,716]}]},
+{"color":"#9a5a48","width":120,"shape":"flat","aspect":0.02,"opacity":0.8,"start":[640,711],"segments":[{"end":[765,711]}]},
+{"color":"#e8905a","width":40,"hardness":0.2,"opacity":0.45,"start":[698,745],"segments":[{"end":[700,790]}]},
+{"color":"#ffb070","width":3,"opacity":0.8,"start":[640,740],"segments":[{"c1":[660,736],"c2":[690,744],"end":[730,738]}]},
+{"color":"#ffc88a","width":3,"opacity":0.8,"start":[440,740],"segments":[{"c1":[470,735],"c2":[500,744],"end":[540,738]}]}
+], "done": true}

@@ -1,4 +1,4 @@
-import type { StylePersona } from "@vanbot/shared";
+import { MEDIA, MEDIUM_PARAMS, type StylePersona } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 /**
@@ -41,6 +41,10 @@ Each stroke is one brush movement:
 - \`aspect\`: tip height/width ratio for flat (default 0.25) and ellipse (default 0.5).
 - \`angle\`: tip rotation in degrees, clockwise, fixed relative to the canvas (it does not turn with the path). Default 0 = the tip's long side is horizontal.
 - \`hardness\`: 0 = very soft, blurry edge; 1 = sharp edge (default).
+- \`medium\`: the paint, see "# Media". Usually leave it out and use the style's default or the call-level \`medium\`.
+- \`load\`: 0..1, paint on the brush. Low values run dry along the stroke and leave a broken dry-brush tail; 1 never runs dry. Default per medium.
+- \`texture\`: 0..1, strength of bristle streaks, paper grain and ragged edges (0 = smooth). Default per style.
+- \`color2\`: optional second "#rrggbb" on the same brush, streaked in along the bristles (two-tone strokes: lit and shaded side of a branch, mixed foliage, sunset reflections).
 
 The tip is stamped along the path, so a stroke covers the path plus half the tip size around it (also beyond the start and end points).
 
@@ -62,6 +66,17 @@ Tips:
   - Triangle with a horizontal base (sail, roof, mountain, tree): one flat stroke with \`angle\` 0, \`aspect\` 0.05, \`width\` = base length and \`widthEnd\` = 1, going straight from the middle of the base to the apex. Example: base from (100, 600) to (300, 600), apex (150, 400) → start [200, 600], segments [{ "end": [150, 400] }], width 200. For a right-angled sail with a vertical edge at the mast x = m: start [m + base/2, base y], end [m, top y].
   - Long tapered forms (leaves, blades of grass, flames, brush marks): one curved stroke with \`widthEnd\` smaller than \`width\`.
 - Irregular natural forms (rocks, cliffs, hills, bushes, tree crowns, clouds) are not one smooth ellipse: build them from several overlapping strokes of different sizes and angles, in two or three related tones (a darker shadow side, a lighter lit side), with an uneven outline.`);
+
+  sections.push(`# Media
+
+Every stroke is painted in a medium that gives it the look of real paint. The style sets a default; the \`paint\` call may set its own \`medium\` for all its strokes, and a stroke may override it.
+
+${MEDIA.map((m) => `- ${m}: ${MEDIUM_PARAMS[m].description}.`).join("\n")}
+
+- Paint effects are deterministic: the same stroke always looks the same.
+- Overriding is for contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
+- Bristle streaks follow the path, so the stroke direction shows: follow the form (horizontal for water, curving along a hill, radiating for grass and foliage).
+- A long stroke with low \`load\` breaks up at its end; for flat, even areas keep \`load\` high or use shorter strokes. Opaque strokes (opacity 1) with full load still cover what is beneath.`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid
@@ -97,12 +112,17 @@ Fill the \`plan\` field first with a short composition plan: what you will paint
  * prompt (its own cache breakpoint), or null for a style without guidance.
  */
 export function buildStylePrompt(style: StylePersona): string | null {
-  if (!style.guidance.trim()) return null;
+  const medium = `Default medium for this style: ${style.defaultMedium}${
+    style.defaultTexture !== undefined ? ` (texture ${style.defaultTexture})` : ""
+  }. Strokes without their own \`medium\` use it unless the \`paint\` call sets one.`;
+  if (!style.guidance.trim()) return `# Style: ${style.name}\n\n${medium}`;
   return `# Style: ${style.name}
 
 The person chose this painting style. Follow these preferences for everything you paint; where they conflict with the general tips above, the style wins (the stroke format and the rules about coordinates, budget and steps still apply).
 
 ${style.guidance.trim()}
+
+${medium}
 
 The style applies to what you paint now. If the canvas already contains parts in another style, keep them as they are unless the instruction asks you to restyle or repaint them.`;
 }

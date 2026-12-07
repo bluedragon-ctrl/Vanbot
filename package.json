@@ -18,9 +18,12 @@
     "build": "npm run build -w @vanbot/shared && npm run build -w @vanbot/client && npm run build -w @vanbot/server",
     "start": "npm start -w @vanbot/server",
     "test": "npm test -w @vanbot/shared",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "render": "tsx --conditions=source tools/render-strokes.ts",
+    "dump-prompts": "tsx --conditions=source tools/dump-prompts.ts"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "concurrently": "^10.1.0",
     "typescript": "^5.9.3"
   }
