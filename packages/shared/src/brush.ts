@@ -112,8 +112,13 @@ function parseHex(color: string): [number, number, number] {
 }
 
 export interface BrushRenderer {
-  /** Render one stroke onto `ctx` (useful for stroke-by-stroke animation). */
-  renderStroke(ctx: Context2DLike, stroke: SanitizedStroke): void;
+  /**
+   * Render one stroke onto `ctx` (useful for stroke-by-stroke animation).
+   * `progress` (0..1, default 1) renders only that fraction of the stroke's
+   * stamps, from its start, so a stroke can be drawn gradually: restore the
+   * canvas and render again with a larger progress for each frame.
+   */
+  renderStroke(ctx: Context2DLike, stroke: SanitizedStroke, progress?: number): void;
   /** Render several strokes in order. */
   renderStrokes(ctx: Context2DLike, strokes: Iterable<SanitizedStroke>): void;
   /** Get (cached) tip mask for a stroke at a given reference size. */
@@ -137,9 +142,11 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     return tip;
   };
 
-  const renderStroke = (ctx: Context2DLike, stroke: SanitizedStroke) => {
-    if (stroke.opacity <= 0) return;
-    const stamps = computeStamps(stroke);
+  const renderStroke = (ctx: Context2DLike, stroke: SanitizedStroke, progress = 1) => {
+    if (stroke.opacity <= 0 || !(progress > 0)) return;
+    const allStamps = computeStamps(stroke);
+    const stamps =
+      progress >= 1 ? allStamps : allStamps.slice(0, Math.max(1, Math.ceil(allStamps.length * progress)));
     const maxW = Math.max(stroke.width, stroke.widthEnd);
     const tipSize = Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW)));
     const tip = getTip(stroke, tipSize);
@@ -218,8 +225,13 @@ function rendererFor(factory: CanvasFactory): BrushRenderer {
 }
 
 /** Render one stroke. Tips are cached per canvas factory. */
-export function renderStroke(ctx: Context2DLike, stroke: SanitizedStroke, factory: CanvasFactory): void {
-  rendererFor(factory).renderStroke(ctx, stroke);
+export function renderStroke(
+  ctx: Context2DLike,
+  stroke: SanitizedStroke,
+  factory: CanvasFactory,
+  progress = 1,
+): void {
+  rendererFor(factory).renderStroke(ctx, stroke, progress);
 }
 
 /** Render several strokes in order. */

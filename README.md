@@ -64,7 +64,7 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `GRID_OVERLAY` | `true` | Draw a faint labelled 100 px grid on the image sent to Claude (never on the visible canvas). |
 | `THINKING_BUDGET` | `0` | `0` = thinking off. `> 0` turns thinking on (see Design notes). |
 | `PLAN_FIELD` | `true` | Adds a hidden `plan` field to the tool call; it is logged on the server and never sent to the browser. |
-| `ANIMATION_MS_PER_STROKE` | `25` | Delay between strokes when animating. |
+| `ANIMATION_MS_PER_STROKE` | `25` | Delay between strokes at the "Fast" draw speed (the default). |
 | `DEFAULT_STYLE` | `classic` | Style persona preselected in the UI (see Style personas). |
 | `APP_PASSWORD` | | If set, every `/api` request needs it in the `x-app-password` header (the UI asks for it). |
 | `PORT` | `8787` | Server port. |
@@ -103,6 +103,8 @@ No `segments` means a single stamp (dot, filled circle, filled square, leaf). A 
 - **Undo** reverts the whole last instruction, all its steps. **Clear** wipes the canvas and the instruction history (it can be undone too).
 - **Export PNG** downloads the painting. **Save strokes** downloads the full stroke log as JSON. **Load strokes** replays such a log, or a plain array of strokes.
 - **Style** picks a style persona for the next instructions (see below). The choice is remembered in the browser, and each instruction in the list shows the style it was painted with.
+- **Draw speed** sets how strokes appear (remembered in the browser). *Instant* paints everything at once; *Fast* (default) shows strokes one by one with the `ANIMATION_MS_PER_STROKE` delay; *Normal*, *Slow* and *Very slow* draw each stroke gradually along its path, like a moving brush, and pause between strokes; *Step by step* draws one stroke each time you press **Next** (or the N key). You can change the speed while painting; it applies at once. The next Claude step starts only after the current step's strokes are drawn.
+- **Replay** repaints the whole picture from the empty canvas at the chosen draw speed, to show how it was painted. **Stop** ends the replay and puts the finished picture back. Loading strokes also uses the draw speed; Stop there skips the rest of the animation.
 - `/test.html` is a brush test page: paste stroke JSON and press Render. It works without the API and is meant for tuning the brush engine.
 
 ## Style personas
@@ -148,6 +150,7 @@ Choices made where the spec left room, and why.
 - Reported `usage.input` includes cache reads and writes; the server log shows the breakdown.
 
 **App**
+- Gradual stroke drawing: `renderStroke(ctx, stroke, progress)` renders only the first `progress` fraction of a stroke's stamps. Each animation frame restores a copy of the canvas from before the stroke and renders the stroke again with a larger progress, because stamps within a stroke combine by max coverage and can't simply be added frame by frame. Stroke duration follows path length (clamped per speed). A stroke interrupted by Stop is removed, so the history only holds whole strokes.
 - The server is stateless and checks `step` against `MAX_STEPS_PER_INSTRUCTION`. The step loop runs in the client.
 - Each instruction is one undo entry (canvas snapshot + history), up to 30 entries. Clear and Load are undoable the same way.
 - Loading a saved log replaces the painting (background + all strokes); loading a plain stroke array paints on top of the current canvas.

@@ -1,5 +1,6 @@
 import {
   createBrushRenderer,
+  pathLength,
   fillBackground,
   findStyle,
   sanitizeStrokes,
@@ -11,6 +12,7 @@ import {
 } from "@vanbot/shared";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG } from "./config.js";
+import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration, type DrawSpeed } from "./speed.js";
 import { parseStrokeFile, type InstructionRecord, type StrokeLogFile } from "./stroke-file.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,14 +32,18 @@ const buttons = {
   export: $<HTMLButtonElement>("export"),
   save: $<HTMLButtonElement>("save"),
   load: $<HTMLButtonElement>("load"),
+  replay: $<HTMLButtonElement>("replay"),
+  next: $<HTMLButtonElement>("next"),
 };
 const loadFile = $<HTMLInputElement>("loadFile");
 const styleSelect = $<HTMLSelectElement>("style");
 const styleHint = $<HTMLParagraphElement>("styleHint");
+const speedSelect = $<HTMLSelectElement>("speed");
 
 const MAX_UNDO = 30;
 const PASSWORD_KEY = "vanbot.password";
 const STYLE_KEY = "vanbot.style";
+const SPEED_KEY = "vanbot.drawSpeed";
 
 /** Thrown for HTTP errors from our API. */
 class ApiError extends Error {
@@ -52,8 +58,10 @@ class ApiError extends Error {
 // ---- state (the client holds all state; the server is stateless) ----
 let config: PublicConfig = DEFAULT_CONFIG;
 let history: InstructionRecord[] = [];
+/** Background the history's strokes are painted on (for Replay). */
+let background = DEFAULT_CONFIG.backgroundColor;
 /** Each undo entry restores the canvas and the history as they were before. */
-const undoStack: { image: ImageData; history: InstructionRecord[] }[] = [];
+const undoStack: { image: ImageData; history: InstructionRecord[]; background: string }[] = [];
 let busy = false;
 let abort: AbortController | null = null;
 const renderer = createBrushRenderer(browserCanvasFactory);
@@ -72,7 +80,11 @@ function updateButtons() {
   buttons.clear.disabled = busy;
   buttons.load.disabled = busy;
   buttons.save.disabled = busy || history.length === 0;
+  buttons.replay.disabled = busy || history.length === 0;
   styleSelect.disabled = busy;
+  buttons.next.hidden = !drawSpeed().manual;
+  buttons.next.disabled = !waitingForNext;
+  buttons.next.classList.toggle("waiting", waitingForNext);
 }
 
 function renderMessages() {
@@ -100,25 +112,118 @@ function renderMessages() {
 }
 
 function pushUndo() {
-  undoStack.push({ image: ctx.getImageData(0, 0, canvas.width, canvas.height), history: [...history] });
+  undoStack.push({ image: ctx.getImageData(0, 0, canvas.width, canvas.height), history: [...history], background });
   if (undoStack.length > MAX_UNDO) undoStack.shift();
 }
 
 function clearCanvas() {
-  fillBackground(ctx, config.backgroundColor);
+  background = config.backgroundColor;
+  fillBackground(ctx, background);
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// ---- draw speed and stroke animation ----
+function drawSpeed(): DrawSpeed {
+  return findDrawSpeed(speedSelect.value) ?? findDrawSpeed(DEFAULT_DRAW_SPEED)!;
+}
 
-/** Animate strokes one at a time. Stops early if the signal aborts. */
+/** Waits that end early when the speed changes, Next is pressed or the signal aborts. */
+const wakers = new Set<() => void>();
+function wakeAll() {
+  for (const wake of [...wakers]) wake();
+}
+/** Bumped on every speed change, so a stroke being drawn can finish at once. */
+let speedVersion = 0;
+let waitingForNext = false;
+
+/** Wait `ms` milliseconds, or until woken if `ms` is null. */
+function wait(ms: number | null, signal: AbortSignal | null): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      wakers.delete(done);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = ms === null ? undefined : setTimeout(done, ms);
+    wakers.add(done);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+async function waitForNext(signal: AbortSignal | null) {
+  waitingForNext = true;
+  updateButtons();
+  // Wake-ups other than Next (speed change, abort) also end the wait.
+  await wait(null, signal);
+  waitingForNext = false;
+  updateButtons();
+}
+
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+/** Canvas copy used to redraw a stroke in progress each frame. */
+let beforeStroke: HTMLCanvasElement | null = null;
+
+/**
+ * Draw a stroke gradually along its path over `ms` milliseconds.
+ * Returns false (with the stroke removed again) if the signal aborts.
+ */
+async function drawGradually(stroke: SanitizedStroke, ms: number, signal: AbortSignal | null): Promise<boolean> {
+  if (!beforeStroke || beforeStroke.width !== canvas.width || beforeStroke.height !== canvas.height) {
+    beforeStroke = document.createElement("canvas");
+    beforeStroke.width = canvas.width;
+    beforeStroke.height = canvas.height;
+  }
+  const saved = get2d(beforeStroke);
+  saved.globalCompositeOperation = "copy";
+  saved.drawImage(canvas, 0, 0);
+  const restore = () => {
+    ctx.save();
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(beforeStroke!, 0, 0);
+    ctx.restore();
+  };
+  const version = speedVersion;
+  const start = performance.now();
+  for (;;) {
+    // Background tabs get no animation frames: finish the stroke right away.
+    if (!document.hidden) await nextFrame();
+    if (signal?.aborted) {
+      restore();
+      return false;
+    }
+    const t = version !== speedVersion || document.hidden ? 1 : Math.min(1, (performance.now() - start) / ms);
+    restore();
+    renderer.renderStroke(ctx, stroke, t);
+    if (t >= 1) return true;
+  }
+}
+
+/**
+ * Animate strokes one at a time at the chosen draw speed. Stops early if the
+ * signal aborts; a stroke interrupted halfway is removed again.
+ * Returns the number of strokes painted completely.
+ */
 async function animateStrokes(strokes: SanitizedStroke[], signal: AbortSignal | null, onStroke?: (i: number) => void) {
-  const delay = config.animationMsPerStroke;
   for (let i = 0; i < strokes.length; i++) {
     if (signal?.aborted) return i;
-    renderer.renderStroke(ctx, strokes[i]);
+    let speed = drawSpeed();
+    if (speed.manual) {
+      await waitForNext(signal);
+      if (signal?.aborted) return i;
+      speed = drawSpeed(); // the speed may have changed while waiting
+    }
+    const ms = strokeDuration(speed, pathLength(strokes[i]));
+    if (ms > 0) {
+      if (!(await drawGradually(strokes[i], ms, signal))) return i;
+    } else {
+      renderer.renderStroke(ctx, strokes[i]);
+    }
     onStroke?.(i + 1);
-    if (delay > 0) await sleep(delay);
-    else if (i % 20 === 19) await sleep(0); // keep the page responsive
+    const pause = speed.pauseMs ?? config.animationMsPerStroke;
+    if (pause > 0) await wait(pause, signal);
+    else if (i % 20 === 19) await wait(0, signal); // keep the page responsive
   }
   return strokes.length;
 }
@@ -261,6 +366,7 @@ buttons.undo.addEventListener("click", () => {
   if (!entry || busy) return;
   ctx.putImageData(entry.image, 0, 0);
   history = entry.history;
+  background = entry.background;
   renderMessages();
   updateButtons();
   setStatus("Undone");
@@ -303,13 +409,16 @@ loadFile.addEventListener("change", async () => {
     return;
   }
   busy = true;
+  abort = new AbortController();
+  const signal = abort.signal;
   updateButtons();
   pushUndo();
   const isLog = parsed.background !== undefined;
   if (isLog) {
     // A full log replaces the painting.
     history = [];
-    fillBackground(ctx, parsed.background!);
+    background = parsed.background!;
+    fillBackground(ctx, background);
   }
   let total = 0;
   let dropped = 0;
@@ -320,13 +429,62 @@ loadFile.addEventListener("change", async () => {
     history.push(rec);
     renderMessages();
     setStatus(`Replaying ${file.name}…`);
-    await animateStrokes(res.strokes, null);
+    // Stop skips the animation: the rest is painted at once.
+    const painted = await animateStrokes(res.strokes, signal);
+    renderer.renderStrokes(ctx, res.strokes.slice(painted));
     total += res.strokes.length;
   }
   busy = false;
+  abort = null;
   renderMessages();
   updateButtons();
   setStatus(`Loaded ${total} strokes from ${file.name}${dropped ? ` · dropped ${dropped} invalid` : ""}`, dropped > 0);
+});
+
+buttons.replay.addEventListener("click", async () => {
+  if (busy || history.length === 0) return;
+  busy = true;
+  abort = new AbortController();
+  const signal = abort.signal;
+  updateButtons();
+  // The canvas is the background plus all strokes in the history, so
+  // repainting them reproduces it. Restore the exact image at the end anyway.
+  const finalImage = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  fillBackground(ctx, background);
+  const total = history.reduce((a, r) => a + r.steps.reduce((b, s) => b + s.length, 0), 0);
+  let done = 0;
+  outer: for (const rec of history) {
+    for (const step of rec.steps) {
+      const base = done;
+      done += await animateStrokes(step, signal, (n) =>
+        setStatus(`Replaying${rec.instruction ? ` "${rec.instruction}"` : ""} · ${base + n}/${total} strokes`),
+      );
+      if (signal.aborted) break outer;
+    }
+  }
+  ctx.putImageData(finalImage, 0, 0);
+  busy = false;
+  abort = null;
+  updateButtons();
+  setStatus(signal.aborted ? `Replay stopped at ${done}/${total} strokes` : `Replayed ${total} strokes`);
+});
+
+// ---- draw speed ----
+for (const s of DRAW_SPEEDS) speedSelect.add(new Option(s.name, s.id));
+speedSelect.value = findDrawSpeed(localStorage.getItem(SPEED_KEY))?.id ?? DEFAULT_DRAW_SPEED;
+speedSelect.addEventListener("change", () => {
+  localStorage.setItem(SPEED_KEY, speedSelect.value);
+  speedVersion++;
+  wakeAll(); // end the current pause, Next wait or slow stroke so the new speed applies at once
+  updateButtons();
+});
+buttons.next.addEventListener("click", () => wakeAll());
+document.addEventListener("keydown", (e) => {
+  // N draws the next stroke in step-by-step mode (not while typing).
+  if (waitingForNext && (e.key === "n" || e.key === "N") && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault();
+    wakeAll();
+  }
 });
 
 passwordForm.addEventListener("submit", (e) => {
