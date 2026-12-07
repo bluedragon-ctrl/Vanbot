@@ -1,0 +1,165 @@
+# Next steps: paint-like brush effects
+
+Handoff document for a fresh session. Goal: make VanBot's strokes look like real paint (bristle texture, uneven edges, brush start/end, dry brush, watercolor) instead of clean digital shapes, configurable per stroke and per style persona.
+
+**Starter prompt for a new session:**
+> Read `docs/NEXT-STEPS-brush-effects.md` and implement Phase 1. Show me before/after renders of `examples/sonnet-tests/` when done.
+
+---
+
+## 1. Where we are
+
+### Tools added for testing (no API key needed)
+
+| Command | What it does |
+|---|---|
+| `npm run render -- <outPrefix> a.json [b.json ...]` | Renders stroke files with the real brush engine in Node (`@napi-rs/canvas`, `tools/render-strokes.ts`). Files are painted in order on one canvas. Writes `<outPrefix>.png` and `<outPrefix>-grid.png` (with the grid Claude sees). Accepts stroke arrays, `paint` tool inputs `{plan, strokes, done}` or saved logs `{strokes}`. Output is pixel-identical to what the client renders through the same engine. |
+| `npm run dump-prompts -- <outDir> [maxSteps]` | Writes the full system prompt for each style to `<outDir>/system-<style>.md` (`tools/dump-prompts.ts`). |
+
+### Baseline test paintings
+
+`examples/sonnet-tests/` holds the strokes from a simulated run: a Sonnet subagent played VanBot by hand-writing `paint` tool input from the real system prompt (2 steps max, no API call). These are the **baseline for before/after comparisons**: re-render them after every brush change.
+
+| Files | Style | Instruction | Strokes |
+|---|---|---|---|
+| `ex1-classic-step1/2.json` | classic | paint a sunset over the sea with a sailboat | 36 + 10 |
+| `ex2-impressionist-step1/2.json` | impressionist | a field of red poppies with a small farmhouse and trees on the horizon | 140 + 135 |
+| `ex3-watercolor-step1/2.json` | watercolor | a lighthouse on a rocky cliff above stormy waves | 36 + 24 |
+| `ex4-ink-step1.json` | ink | a heron standing in reeds under a red moon | 18 (done after step 1) |
+
+Render e.g.: `npm run render -- /tmp/ex2 examples/sonnet-tests/ex2-impressionist-step1.json examples/sonnet-tests/ex2-impressionist-step2.json`
+
+### What the test renders showed
+
+- Composition is good: placement, sky gradients, focal points, prompt tips (half-set sun, flat tapered sails) are followed.
+- **Everything looks digital**: every stroke is one perfect flat colour with mathematically clean edges, uniform from start to end; layers just cover each other.
+  - Watercolor reads as airbrush blur (no wet edges, granulation, glazing).
+  - Impressionist dabs are flat rectangles in a regular grid → stripes, not broken colour.
+- The model repeats marks at regular spacing (wave arcs, glitter bars, dab rows). A prompt line will help (see Phase 0), but texture must come from the engine.
+- Step use is uneven: ink stopped after step 1 with visible flaws; impressionist used step 2 to repaint its base instead of refining.
+
+### Library research (decided: build ourselves, borrow techniques)
+
+| Option | Verdict |
+|---|---|
+| [p5.brush](https://github.com/acamposuribe/p5.brush) (MIT, ~1.6k★) | Rich (pressure curves, pencils/charcoal/marker/spray, watercolor fills with bleed, hatching, seedable), but **needs WebGL2 in a browser**: no Node rendering, no guaranteed identical pixels, own draw loop, drawing-tool oriented, watercolor is fill-based not stroke-based. Good *reference* for the pressure-curve design. |
+| [watercolor-canvas](https://www.npmjs.com/package/watercolor-canvas) | Unfinished; the technique (Tyler Hobbs polygon deformation, many low-opacity layers) is ~100 lines; implement ourselves. |
+| [Matt Kane's bristle tool](https://dev.to/ascorbic/a-more-realistic-html-canvas-paint-tool-313b) | Technique reference for bristles (per-bristle offsets and colour jitter). |
+| [Krita bristle engine](https://docs.krita.org/reference_manual/brushes/brush_engines/bristle_engine.html) | GPL C++, reference only. |
+| WebGL fluid sims, aquarelle | Overkill / wrong purpose. |
+
+Reasons to keep our engine: deterministic identical pixels (Claude's view = canvas = replay = export), DOM-free (Node renderer), `renderStroke(ctx, stroke, progress)` for gradual drawing, and the existing stroke format.
+
+---
+
+## 2. Current engine (`packages/shared/src/brush.ts`)
+
+Per stroke:
+1. `computeStamps(stroke)` (sampling.ts) → stamps at even arc-length spacing, interpolated width.
+2. Tip mask pre-rendered (`renderTip`, cached), each stamp drawn with `lighten` onto a black layer → **max-coverage grey mask** over the stroke's bounding box.
+3. `getImageData` loop turns grey into stroke colour with coverage as alpha.
+4. Layer composited with `globalAlpha = opacity`, `source-over`.
+
+Effect hooks: stamp generation (1), per-stamp drawing (2, a stamp drawn at `globalAlpha a` contributes `a·coverage`, still max-combined), per-pixel colour/alpha (3), compositing mode (4).
+
+Schema (`schema.ts`) already says new effect fields must be optional with defaults filled in `sanitize.ts`.
+
+---
+
+## 3. Design
+
+### Principles
+- **Engine does the work, persona sets the default, model may override.** Few fields for the model; presets hold the tuning.
+- **Deterministic**: all randomness from a seeded PRNG/noise in `shared` (no `Math.random`), seed = hash of the stroke's own data (+ optional `seed` field). Same stroke → same pixels in browser and Node, on replay/undo/export.
+- **Backwards compatible**: no `medium` → `"digital"` → exactly today's output (keep a test for this).
+- DOM-free, works with `progress` (partial strokes must be prefixes of the full stroke).
+
+### New stroke fields (all optional)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `medium` | `"digital" \| "oil" \| "dry" \| "watercolor" \| "ink" \| "pastel"` | Preset that sets all effect parameters. |
+| `load` | 0..1 | Paint on the brush: low = runs dry early (dry-brush tail). |
+| `texture` | 0..1 | Strength of bristle streaks / grain / edge roughness, scaled by the preset. |
+| `color2` | `#rrggbb` | Second colour loaded on the brush, streaked in along bristles. |
+
+`paint` tool input also gets an optional call-level `medium` default (so strokes don't repeat it). Resolution order: stroke field → call-level default → persona `defaultMedium` → `"digital"`. Do the resolution on the server before sending to the client, so saved logs contain explicit values (keeps old logs and the client simple).
+
+### Effect parameters (internal, per preset)
+
+Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContrast, jitterPos, jitterWidth, edgeNoise, pressureIn, pressureOut, dryOut, colorVar, blend: "source-over" | "multiply", edgeDarken, granulation, spread }`, tuned visually on the test page.
+
+### Effects to implement
+
+| Effect | Implementation sketch |
+|---|---|
+| Seeded noise | `shared/src/noise.ts`: mulberry32/sfc32 PRNG + 1D/2D value or simplex noise. Unit tests for determinism. |
+| Pressure ramp (start/end) | Width and stamp strength ramp up over the first ~5–10 % of path length and lift off over the last ~5–10 %; a small paint "blob" at touch-down for oil. Applied to stamps in `computeStamps` or right after. |
+| Paint load / dry brush | Stamp strength decays along the path depending on `load`; bristle gaps widen toward the end. |
+| Bristle streaks | Second mask: at every stamp draw a 1D stripe texture (seeded per stroke, across the brush width) rotated to the path tangent, scaled to stamp width; combine with lighten. Final alpha = coverage × bristle. Independent of tip shape. |
+| Edge unevenness | Low-frequency noise on stamp position (perpendicular to path) and width; per-pixel noise on low-coverage (edge) pixels in step 3. |
+| Colour variation / `color2` | In step 3: modulate lightness/hue by noise; with `color2`, mix between colours by the bristle mask value. |
+| Watercolor (Phase 2) | `multiply` compositing (glazes darken where they overlap); edge darkening = mask − blurred mask (blur by downscale/upscale with drawImage); granulation = multiply by a canvas-fixed paper texture; irregular spread = warp mask by noise or Hobbs-style deformed outline layers. |
+| Paper grain (Phase 2) | One seeded texture fixed to canvas coordinates; affects dry brush and granulation; global `.env` setting + per persona. |
+
+### Persona defaults (`styles.ts`, new `defaultMedium` and maybe `defaultTexture`)
+
+| Persona | Default medium |
+|---|---|
+| classic | `oil` with low texture (or `digital`; decide after renders) |
+| impressionist | `oil`, high texture |
+| watercolor | `watercolor` |
+| poster | `digital` |
+| ink | `ink` (dry-brush tails) |
+| realist | `oil`, low texture |
+| pastel | `pastel` |
+| naive | `dry` / crayon-like, medium texture |
+
+### Prompt changes (`packages/server/src/prompt.ts`)
+- Stroke format: document `medium`, `load`, `texture`, `color2` briefly.
+- New short "# Media" section: one line per preset, when to override the default (e.g. crisp ink lines on a watercolor wash), and that the call-level `medium` applies to all strokes.
+- Persona guidance: mention its medium where useful.
+- Update `paint-tool.ts` JSON schema and the zod schema together.
+
+---
+
+## 4. Phases and tasks
+
+### Phase 0: quick prompt fix (small, independent)
+- [ ] Add to the base prompt tips: vary size, angle, spacing and colour of repeated marks (dabs, waves, ripples, reflections); never lay them out in regular rows or grids.
+- [ ] Impressionist: dabs staggered and overlapping, densest where the subject is; refine in step 2 instead of repainting the base.
+
+### Phase 1: paint feel (main work)
+- [ ] `shared/src/noise.ts` (seeded PRNG + noise) + tests.
+- [ ] `shared/src/media.ts` presets table; schema + sanitize for `medium`, `load`, `texture`, `color2` (defaults → today's output).
+- [ ] Brush engine: pressure ramp, paint load/dry-out, bristle mask, position/width jitter, edge noise, colour variation and `color2`. Must still respect `progress`.
+- [ ] Unit tests: `digital` output unchanged (pixel-compare a few strokes against current engine), determinism (same stroke → same pixels twice), progress = prefix.
+- [ ] `paint` tool schema (server) + call-level `medium`; server resolves defaults (stroke → call → persona → digital) before responding.
+- [ ] `styles.ts` `defaultMedium` per persona; prompt sections.
+- [ ] `/test.html`: medium dropdown + `load`/`texture`/`color2` controls, to tune presets visually.
+- [ ] Re-render `examples/sonnet-tests/` with persona media (override medium in the render tool, e.g. `--medium oil`), side-by-side before/after.
+- [ ] Check animation performance at Slow/Normal draw speed with large strokes (target: < ~20 ms per frame for a 1000 px wash); cache if needed.
+- [ ] README: stroke format, media, design notes.
+
+### Phase 2: watercolor and paper
+- [ ] `blend: multiply` compositing, edge darkening, granulation, irregular spread.
+- [ ] Global paper texture (`PAPER_TEXTURE` env + persona), also used by dry brush.
+- [ ] Re-render ex3 (watercolor) and compare.
+
+### Phase 3 (later)
+- Real wet-in-wet: a wetness map kept across strokes within one step; wet strokes diffuse into each other.
+- Impasto lighting (thickness → emboss highlights).
+
+---
+
+## 5. How to verify
+
+1. `npm test`, `npm run typecheck`, `npm run build`.
+2. Before/after renders of all `examples/sonnet-tests/` (render tool, add a `--medium` override option). Look at them (Read the PNGs) and send them to the user.
+3. Optional fresh model check without API key: `npm run dump-prompts -- /tmp/prompts 2`, then run Sonnet subagents in parallel that play VanBot: read `system-<style>.md`, hand-write `{plan, strokes, done}` JSON (no code-generated strokes), render with `npm run render`, view the `-grid.png`, do step 2, report. This checks whether the model uses the new fields sensibly.
+4. With an API key: `npm run smoke -w @vanbot/server -- "..."` and the real app at `npm run dev`.
+
+## 6. Open questions for the user
+- Classic persona: `digital` (today) or light `oil`?
+- Should the user be able to override medium in the UI (a "Medium" menu next to Style), or only via personas and the model?
+- Paper texture on by default?

@@ -49,6 +49,8 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `npm test` | Unit tests (vitest) for `shared`. |
 | `npm run typecheck` | Type-checks all packages. |
 | `npm run smoke -w @vanbot/server` | One real paint call using the `.env` settings. |
+| `npm run render -- <out> a.json [b.json ...]` | Renders stroke files headlessly in Node with the brush engine; writes `<out>.png` and `<out>-grid.png`. |
+| `npm run dump-prompts -- <dir> [maxSteps]` | Writes the full system prompt for each style to `<dir>/system-<style>.md`. |
 
 ## Settings (`.env`)
 
