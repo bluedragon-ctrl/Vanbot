@@ -18,7 +18,7 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
     type: "object",
     properties: {
       shape: { type: "string", enum: ["round", "square", "flat", "ellipse"], description: 'Brush tip; default "round".' },
-      color: { type: "string", description: '"#rrggbb"' },
+      color: { type: "string", description: '"#rrggbb"; required unless erase is true' },
       opacity: { type: "number", description: "0..1, default 1" },
       width: { type: "number", description: "Brush size in px" },
       widthEnd: { type: "number", description: "Optional width at the end of the stroke (linear taper)" },
@@ -32,6 +32,10 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
       wet: {
         type: "boolean",
         description: "Watercolor / ink only: wet-in-wet, bleeds softly into watercolor painted earlier in this same call",
+      },
+      erase: {
+        type: "boolean",
+        description: "Eraser: lifts paint back to the bare canvas in the stroke's shape (color and medium are ignored; opacity below 1 lifts only part)",
       },
       start: point("[x, y] start point"),
       segments: {
@@ -49,7 +53,7 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
         },
       },
     },
-    required: ["color", "width", "start"],
+    required: ["width", "start"],
   };
 
   const properties: Record<string, unknown> = {};

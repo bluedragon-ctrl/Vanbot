@@ -61,6 +61,7 @@ for (const f of files) {
   const r = sanitizeStrokes(raw, {
     canvasWidth: W,
     canvasHeight: H,
+    background: BG,
     defaults: { ...defaults, medium: callMedium ?? defaults.medium },
   });
   console.log(`${f}: ${r.strokes.length} strokes, dropped ${r.dropped}`);

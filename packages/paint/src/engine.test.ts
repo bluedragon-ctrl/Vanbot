@@ -190,6 +190,39 @@ describe("sanitizing", () => {
     expect(sanitizeStrokes(undefined, opts).strokes).toEqual([]);
     expect(sanitizeStrokes({}, opts).dropped).toBe(1);
   });
+
+  it("needs a colour unless the stroke erases", () => {
+    expect(sanitizeStroke({ width: 5, start: [1, 2] }, opts)).toBeNull();
+    expect(sanitizeStroke({ width: 5, start: [1, 2], erase: false }, opts)).toBeNull();
+  });
+
+  it("turns an eraser stroke into flat paint in the background colour", () => {
+    const raw = {
+      erase: true,
+      color: "#123456",
+      medium: "watercolor",
+      wet: true,
+      color2: "#ff0000",
+      texture: 0.9,
+      load: 0.2,
+      paper: "rough",
+      opacity: 0.5,
+      hardness: 0.3,
+      width: 40,
+      start: [10, 10],
+      segments: [{ end: [200, 10] }],
+    };
+    const s = sanitizeStroke(raw, { ...opts, background: "#FAF0E6", defaults: { medium: "oil", paper: "cold" } })!;
+    expect(s).toMatchObject({ erase: true, color: "#faf0e6", medium: "digital", texture: 0, load: 1, opacity: 0.5, hardness: 0.3, width: 40 });
+    expect(s.wet).toBeUndefined();
+    expect(s.color2).toBeUndefined();
+    expect(s.paper).toBeUndefined();
+    // Without a background (replaying sanitized strokes) it keeps its colour; no colour at all = white.
+    expect(sanitizeStroke(raw, opts)!.color).toBe("#123456");
+    expect(sanitizeStroke({ erase: true, width: 5, start: [0, 0] }, opts)!.color).toBe("#ffffff");
+    // Sanitizing again gives the same stroke.
+    expect(sanitizeStroke(s, opts)).toEqual(s);
+  });
 });
 
 describe("brush tip", () => {

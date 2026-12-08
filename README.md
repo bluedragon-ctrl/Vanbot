@@ -93,7 +93,7 @@ Points are `[x, y]` pixel coordinates, origin top-left.
 ```ts
 interface Stroke {
   shape?: "round" | "square" | "flat" | "ellipse"; // default "round"
-  color: string;           // "#rrggbb"
+  color?: string;          // "#rrggbb"; required unless erase is true
   opacity?: number;        // 0..1, default 1
   width: number;           // brush size in px
   widthEnd?: number;       // linear taper to this width
@@ -109,6 +109,7 @@ interface Stroke {
   color2?: string;         // second "#rrggbb" streaked in along the bristles
   wet?: boolean;           // watercolor / ink: wet-in-wet, bleeds into watercolor painted earlier in the same step
   seed?: number;           // extra seed for the texture pattern
+  erase?: boolean;         // eraser: lifts paint back to the bare canvas in the stroke's shape (opacity < 1 = partial lift)
 }
 ```
 
@@ -187,6 +188,8 @@ Defaults are resolved on the server (`paintingMaterials` in `styles.ts`): medium
 **Paper.** Textured strokes carry a `paper`: `smooth` (default, fine even grain), `cold` (cold-pressed, visible tooth) or `rough`. The paper is fixed to canvas coordinates and shows only through paint: grain, dry-brush strokes skipping its valleys, and watercolor granulation; the background stays flat. The server sets it: the Paper menu, else `PAPER_TEXTURE` in `.env` for every style, else the artist's own paper (only in its own medium), else the medium's paper (watercolor, pastel, dry, pencil and charcoal: `cold`). The model does not choose it.
 
 **Wet-in-wet.** Watercolor leaves the paper wet until the end of the step (one `paint` call). A watercolor or ink stroke with `wet: true` painted into that wet area bleeds into it with a soft, feathery front and stops where the wet area ends; on dry paper it looks as without `wet`. Paint from earlier steps has dried, so the client calls `BrushRenderer.dry()` at every step (also on replay, load, undo and clear). Saved stroke logs keep their steps, so loading a log repaints it the same way.
+
+**Eraser.** A stroke with `erase: true` lifts paint back to the bare canvas in its shape, in any medium. The background is a flat colour, so `sanitizeStroke` turns it into flat `digital` paint in `BACKGROUND_COLOR` (colour, medium, texture, `color2`, `wet` and paper are dropped; shape, width, hardness and opacity stay, so opacity below 1 is a partial lift). The renderer needs nothing special, and saved logs carry the resolved colour. The medium guides say when to use it: it is the way to fix transparent media (watercolor, ink, pencil, charcoal), while opaque media (oil, pastel, dry, digital) fix by painting over and erase only to clear an area back to the canvas.
 
 Tune presets on `/test.html` (Medium, Paper, Texture, Load and Color 2 controls override every stroke) or headlessly: `npm run render -- --style impressionist out ex.json`, or `--medium m` / `--force-medium m` / `--texture t` / `--load l` / `--paper p`.
 

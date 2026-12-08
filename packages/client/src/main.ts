@@ -540,7 +540,7 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
       let received = 0;
       const response = paintStep(body, signal, (raw) => {
         // The server already sanitized; sanitize again so the client never trusts input blindly.
-        const [stroke] = sanitizeStrokes([raw], { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight }).strokes;
+        const [stroke] = sanitizeStrokes([raw], { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight, background: config.backgroundColor }).strokes;
         if (!stroke || received >= config.maxStrokesPerStep) return;
         received++;
         queue.push(stroke);
@@ -774,7 +774,7 @@ loadFile.addEventListener("change", async () => {
     setStatus(`Replaying ${file.name}…`);
     // Steps are kept: wet-in-wet paint only bleeds within its own step.
     for (const raw of item.steps) {
-      const res = sanitizeStrokes(raw, { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight });
+      const res = sanitizeStrokes(raw, { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight, background: config.backgroundColor });
       dropped += res.dropped;
       rec.steps.push(res.strokes);
       // Stop skips the animation: the rest is painted at once.

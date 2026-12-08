@@ -28,6 +28,11 @@ export interface SanitizeOptions {
    * and medium "digital".
    */
   defaults?: { medium?: Medium; texture?: number; load?: number; paper?: Paper };
+  /**
+   * Canvas background colour, used by eraser strokes. Unset: an eraser stroke
+   * keeps its own colour (already-sanitized strokes carry the background), else white.
+   */
+  background?: string;
 }
 
 export interface SanitizeResult {
@@ -104,6 +109,30 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
     segments.push(out);
     prev = out.end;
   }
+
+  if (s.erase === true) {
+    // The background is a flat colour, so erasing is flat paint in that colour:
+    // no medium effects, grain or paper that would leave a visible patch.
+    const bg = opts.background ?? s.color ?? "#ffffff";
+    if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(bg)) return null;
+    return {
+      shape,
+      color: normalizeColor(bg),
+      opacity: clamp(s.opacity ?? 1, 0, 1),
+      width,
+      widthEnd,
+      aspect,
+      angle,
+      hardness: clamp(s.hardness ?? 1, 0, 1),
+      start,
+      segments,
+      medium: "digital",
+      load: 1,
+      texture: 0,
+      erase: true,
+    };
+  }
+  if (!s.color) return null;
 
   const given = s.medium?.trim().toLowerCase();
   const medium: Medium = isMedium(given) ? given : (opts.defaults?.medium ?? DEFAULT_MEDIUM);
