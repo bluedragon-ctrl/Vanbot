@@ -9,6 +9,7 @@ import {
   MEDIUM_PARAMS,
   PAPER_PARAMS,
   PAPERS,
+  paintingMaterials,
   sanitizeStrokes,
   STYLES,
   type PaintEvent,
@@ -822,8 +823,11 @@ function showStyleHint() {
   styleHint.textContent = style?.description ?? "";
   // The first option of Medium / Paper follows the style.
   mediumSelect.options[0].text = `Artist (${style?.defaultMedium ?? "digital"})`;
-  const paper = config.paperTexture || style?.defaultPaper || "smooth";
-  paperSelect.options[0].text = `${config.paperTexture ? "Server" : "Artist"} (${paper})`;
+  // The default paper depends on the medium: the artist's own paper in its own medium, else the medium's.
+  const chosen = isMedium(mediumSelect.value) ? mediumSelect.value : undefined;
+  const paper = config.paperTexture || (style ? paintingMaterials(style, chosen).paper : "smooth");
+  const source = config.paperTexture ? "Server" : chosen && chosen !== style?.defaultMedium ? "Medium" : "Artist";
+  paperSelect.options[0].text = `${source} (${paper})`;
 }
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
@@ -851,6 +855,7 @@ const savedPaper = localStorage.getItem(PAPER_KEY);
 if (isPaper(savedPaper)) paperSelect.value = savedPaper;
 mediumSelect.addEventListener("change", () => {
   localStorage.setItem(MEDIUM_KEY, mediumSelect.value);
+  showStyleHint();
   updateChangeNote();
 });
 paperSelect.addEventListener("change", () => {

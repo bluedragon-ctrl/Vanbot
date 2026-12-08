@@ -4,6 +4,7 @@ import {
   isMedium,
   isPaper,
   JsonObjectScanner,
+  paintingMaterials,
   sanitizeStroke,
   type PaintStreamItem,
   type PaintUsage,
@@ -12,7 +13,7 @@ import {
 } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
-import { buildHistoryText, buildInstructionText, buildStylePrompt, buildSystemPrompt } from "./prompt.js";
+import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt } from "./prompt.js";
 
 /**
  * How to ask a given model for "thinking off / on" and whether it accepts a
@@ -196,7 +197,8 @@ export function createPainter(c: ServerConfig) {
     const style = findStyle(args.style) ?? findStyle(c.DEFAULT_STYLE)!;
     const userMedium = isMedium(args.medium) ? args.medium : undefined;
     const userPaper = isPaper(args.paper) ? args.paper : undefined;
-    const stylePrompt = buildStylePrompt(style, userMedium);
+    const materials = paintingMaterials(style, userMedium);
+    const stylePrompt = buildPaintingPrompt(style, userMedium);
     const system: Anthropic.TextBlockParam[] = [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }];
     if (stylePrompt) system.push({ type: "text", text: stylePrompt, cache_control: { type: "ephemeral" } });
 
@@ -215,18 +217,20 @@ export function createPainter(c: ServerConfig) {
     const tag = `[paint step ${step}/${c.MAX_STEPS_PER_INSTRUCTION} style=${style.id}${messages.length > 1 ? ` turns=${(messages.length - 1) / 2}` : ""}]`;
 
     // Effect defaults: stroke field → medium chosen by the person → call-level
-    // medium → style persona → "digital"; paper: chosen by the person →
-    // PAPER_TEXTURE → style persona → smooth. Resolved here, so responses and
-    // saved logs carry explicit values. The call-level medium comes before the
-    // strokes in the tool input, so it is known by the time they stream in.
+    // medium → the artist's own medium; texture: the artist's own texture
+    // (only in its own medium) → the medium's preset; paper: chosen by the
+    // person → PAPER_TEXTURE → the artist's own paper (only in its own medium)
+    // → the medium's paper. Resolved here, so responses and saved logs carry
+    // explicit values. The call-level medium comes before the strokes in the
+    // tool input, so it is known by the time they stream in.
     let callMedium: string | undefined;
     const sanitizeOptions = () => ({
       canvasWidth: c.CANVAS_WIDTH,
       canvasHeight: c.CANVAS_HEIGHT,
       defaults: {
-        medium: userMedium ?? (isMedium(callMedium) ? callMedium : style.defaultMedium),
-        texture: style.defaultTexture,
-        paper: userPaper ?? c.PAPER_TEXTURE ?? style.defaultPaper,
+        medium: userMedium ?? (isMedium(callMedium) ? callMedium : materials.medium),
+        texture: materials.texture,
+        paper: userPaper ?? c.PAPER_TEXTURE ?? materials.paper,
       },
     });
     let emitted = 0;

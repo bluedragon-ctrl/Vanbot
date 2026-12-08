@@ -1,4 +1,12 @@
-import { FIGURE_GUIDANCE, MEDIA, MEDIUM_PARAMS, type Medium, type StylePersona } from "@vanbot/shared";
+import {
+  FIGURE_GUIDANCE,
+  MEDIA,
+  MEDIUM_GUIDES,
+  MEDIUM_PARAMS,
+  paintingMaterials,
+  type Medium,
+  type StylePersona,
+} from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 /**
@@ -73,21 +81,14 @@ Tips:
 
   sections.push(`# Media
 
-Every stroke is painted in a medium that gives it the look of real paint. The style sets a default; the \`paint\` call may set its own \`medium\` for all its strokes, and a stroke may override it.
+Every stroke is painted in a medium that gives it the look of real paint. Each painting has one main medium (see "# Medium" below, with how to work in it); the \`paint\` call may set its own \`medium\` for all its strokes, and a stroke may override it.
 
 ${MEDIA.map((m) => `- ${m}: ${MEDIUM_PARAMS[m].description}.`).join("\n")}
 
 - Paint effects are deterministic: the same stroke always looks the same.
 - Overriding is for contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
-- Bristle streaks follow the path, so the stroke direction shows: follow the form (horizontal for water, curving along a hill, radiating for grass and foliage).
-- A long stroke with low \`load\` breaks up at its end; for flat, even areas keep \`load\` high or use shorter strokes. Opaque strokes (opacity 1) with full load still cover what is beneath.
-- Watercolor is a transparent glaze: it only darkens what is under it, even at opacity 1, so overlapping washes get darker and it cannot cover or fix earlier paint. Paint light to dark. For light details on top of darker paint (a lit window, highlights, foam, stars) set \`medium\` to \`oil\` or \`digital\` on those strokes (opaque, like gouache) and paint them after the washes around them; only near-white watercolor still covers a little.
-- Wet-in-wet (\`wet\`: true): lay a wash, then in the same call drop strokes into it (clouds into a wet sky, soft distant trees, reflections in water, a glow round the moon); they spread softly into the wash. Strokes without \`wet\`, and anything painted in a later call, keep crisp edges: use them for details that must stay sharp.
-- Charcoal and pencil are dry drawing media: the pigment catches on the peaks of the paper, so light marks (low opacity, soft edges) break into speckles of white paper and only firm marks give full, deep tone. Build tone from many strokes: hatching (parallel lines, cross-hatching for darker areas) or wide, soft strokes that read as smudged tone. Pencil lines are thin (1–5 px); charcoal goes from thin lines to the broad side of the stick (up to ~150 px). Leave the paper white for highlights.
-- How firm a dry mark is: a hard or thin stroke's opacity is the pressure (low opacity = a light, grainy mark; 0.8–1 = full, dark tone); a soft (hardness ≤ 0.3), wide (≥ 60 px) stroke is a smudge, smooth tone whose opacity is how dark it is. Lines thinner than 2 px or fainter than opacity 0.5 barely read: give rain, ripples and fine accents width 2–3 and opacity 0.6–1.
-- Hatching is the exception to "no regular rows": its lines are parallel, but vary their length, spacing and start points a little so the group does not look ruled, and let groups follow the form.
-- Erasing in pencil or charcoal: never cover with a hard square or rectangle (it leaves a blank box over the drawing). Lift out with soft strokes (hardness 0.2–0.5) of the background colour shaped to the area, opacity 0.7–1, then redraw over it; a highlight lifted out of dark tone needs opacity 0.7–1 to read.
-- Oil paint is thick: its ridges and edges catch the light (lit from the upper left), so short, varied strokes read as rich, textured paint.`);
+- Watercolor is a transparent glaze: it only darkens what is under it and cannot cover earlier paint. Opaque strokes for light details or fixes need another medium (\`oil\` or \`digital\`).
+- \`wet\` only works for watercolor and ink strokes dropped into watercolor laid earlier in the same call.`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid
@@ -123,30 +124,45 @@ Fill the \`plan\` field first with a short composition plan: what you will paint
 }
 
 /**
- * The style persona block, sent as a second system block after the base
- * prompt (its own cache breakpoint): the style guidance, medium and how the
- * artist draws people and animals.
+ * The painting block, sent as a second system block after the base prompt
+ * (its own cache breakpoint): the artist (how the picture should look, how it
+ * draws people and animals) joined with the medium (how the marks are made).
+ * The medium is the person's choice, else the artist's own.
  */
-export function buildStylePrompt(style: StylePersona, chosenMedium?: Medium): string {
-  const medium =
-    chosenMedium && chosenMedium !== style.defaultMedium
-      ? `Medium: the person chose ${chosenMedium} (${MEDIUM_PARAMS[chosenMedium].description}) for this painting instead of the style's ${style.defaultMedium}. Every stroke without its own \`medium\` is painted in ${chosenMedium}, whatever the \`paint\` call sets; paint for it (keep the style's composition, palette and level of detail), and set \`medium\` on single strokes only for deliberate contrast.`
-      : `Default medium for this style: ${style.defaultMedium}${
-          style.defaultTexture !== undefined ? ` (texture ${style.defaultTexture})` : ""
-        }. Strokes without their own \`medium\` use it unless the \`paint\` call sets one.`;
-  const figures = `## People and animals\n\n${FIGURE_GUIDANCE[style.figures]}`;
-  if (!style.guidance.trim()) return `# Style: ${style.name}\n\n${medium}\n\n${figures}`;
-  return `# Style: ${style.name}
+export function buildPaintingPrompt(style: StylePersona, chosenMedium?: Medium): string {
+  const { medium, own, texture } = paintingMaterials(style, chosenMedium);
+  const sections: string[] = [];
 
-The person chose this painting style. Follow these preferences for everything you paint; where they conflict with the general tips above, the style wins (the stroke format and the rules about coordinates, budget and steps still apply).
+  const vision = style.vision.trim() || "No particular style: a balanced, well-composed picture that follows the general tips above.";
+  const ownNotes = own && style.own?.notes ? `\n\nIn ${medium}, this artist also works like this:\n${style.own.notes.trim()}` : "";
+  sections.push(`# Artist: ${style.name}
 
-${style.guidance.trim()}
+The person chose this artist. The artist decides what the picture looks like: composition, palette, light, mood, level of detail and use of space. Follow these preferences for everything you paint; where they conflict with the general tips above, the artist wins (the stroke format and the rules about coordinates, budget and steps still apply).
 
-${medium}
+${vision}${ownNotes}
 
-${figures}
+## People and animals
 
-The style applies to what you paint now. If the canvas already contains parts in another style, keep them as they are unless the instruction asks you to restyle or repaint them.`;
+${FIGURE_GUIDANCE[style.figures]}`);
+
+  const texts = texture !== undefined ? ` (texture ${texture})` : "";
+  const which =
+    chosenMedium === undefined
+      ? `This artist works in ${medium}${texts}. Strokes without their own \`medium\` use it unless the \`paint\` call sets one.`
+      : `The person chose ${medium}${texts} for this painting${own ? "" : ` (this artist usually works in ${style.defaultMedium})`}. Every stroke without its own \`medium\` is painted in ${medium}, whatever the \`paint\` call sets.`;
+  sections.push(`# Medium: ${medium}
+
+${which} Set \`medium\` on single strokes only for deliberate contrast.
+
+${MEDIUM_GUIDES[medium].guidance.trim()}`);
+
+  sections.push(`# Artist and medium together
+
+The artist decides what to paint and how it should look; the medium decides how the marks are made: stroke widths, opacity, hardness, layering order, and how to fix and erase. Where the artist's text gives stroke values or an order that do not suit ${medium}, keep the artist's intent and reach it with ${medium}'s technique. Keep the artist's palette as far as ${medium} allows, as its guide says.
+
+This applies to what you paint now. If the canvas already contains parts in another style or medium, keep them as they are unless the instruction asks you to restyle or repaint them.`);
+
+  return sections.join("\n\n");
 }
 
 /**
