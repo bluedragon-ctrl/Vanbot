@@ -9,3 +9,4 @@ logs/
 *.tsbuildinfo
 coverage/
 visual-out/
+paintings/

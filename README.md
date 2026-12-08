@@ -56,6 +56,7 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `npm run typecheck` | Type-checks all packages. |
 | `npm run smoke -w @vanbot/server` | One real paint call using the `.env` settings. |
 | `npm run render -- [--style id] [--medium m] <out> a.json [b.json ...]` | Renders stroke files headlessly in Node with the brush engine; writes `<out>.png` and `<out>-grid.png`. Options set effect defaults like the server does (see Paint media). |
+| `npm run mcp` / `npm run mcp-config` | Runs the built MCP server on stdio (normally the Claude app starts it) / prints how to add it to the Claude app (see Painting from the Claude app). |
 | `npm run dump-prompts -- <dir> [maxSteps]` | Writes the full system prompt for each style to `<dir>/system-<style>.md`. |
 
 ## Settings (`.env`)
@@ -79,6 +80,8 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `PAPER_TEXTURE` | | Paper for every textured stroke: `smooth`, `cold` or `rough`. Empty = per style persona (see Paint media). The Paper menu in the app overrides it. |
 | `APP_PASSWORD` | | If set, every `/api` request needs it in the `x-app-password` header (the UI asks for it). |
 | `PORT` | `8787` | Server port. |
+| `MCP_LIVE_PORT` | `8790` | Port of the MCP server's live view (see Painting from the Claude app). `0` = no live view. |
+| `MCP_OUTPUT_DIR` | `paintings` | Where the MCP tool `save_picture` writes PNG and JSON; relative to the repo root unless absolute. |
 
 The client reads canvas size, background, limits and animation speed from `GET /api/config`, so `.env` is the single source of truth.
 
@@ -129,6 +132,31 @@ No `segments` means a single stamp (dot, filled circle, filled square, leaf). A 
 - **Draw speed** sets how strokes appear (remembered in the browser). *Instant* paints everything at once; *Fast* (default) shows strokes one by one with the `ANIMATION_MS_PER_STROKE` delay; *Normal*, *Slow* and *Very slow* draw each stroke gradually along its path, like a moving brush, and pause between strokes; *Step by step* draws one stroke each time you press **Next** (or the N key). You can change the speed while painting; it applies at once. The next Claude step starts only after the current step's strokes are drawn.
 - **Replay** redraws the same strokes from the empty canvas at the chosen draw speed, to show how it was painted (no request to Claude). **Stop** ends the replay and puts the finished picture back. Loading strokes also uses the draw speed; Stop there skips the rest of the animation.
 - `/test.html` is a brush test page: paste stroke JSON and press Render. It works without the API and is meant for tuning the brush engine.
+
+## Painting from the Claude app (MCP)
+
+VanBot also runs as an MCP server, so the Claude desktop app (or Claude Code) can paint on your Claude subscription instead of the API: you chat with Claude as usual, Claude calls VanBot's tools, and the canvas is rendered on your computer with the same brush engine. No API key is used.
+
+Setup:
+
+1. `npm run build` (again after every code change).
+2. `npm run mcp-config` prints the entry for the Claude desktop app with this checkout's paths. In the app open **Settings → Developer → Edit Config**, add it under `mcpServers`, then quit and restart the app. The same output has the `claude mcp add` command for Claude Code.
+3. In a new chat, ask for a painting, e.g. "Use VanBot: paint a sunset over the sea in watercolor". Open http://localhost:8790 to watch it live.
+
+Tools:
+
+| Tool | What it does |
+|---|---|
+| `new_picture` | Clears the canvas, sets artist, medium and paper, and returns the painting guide: a short note on using the tools, then the same system prompt the API gets. |
+| `begin_instruction` | Starts an instruction: returns the previous instructions, the canvas (with the grid if `GRID_OVERLAY`) and the step-1 text, like the first API message. |
+| `paint` | The API's `paint` tool, same schema. Sanitizes and renders the strokes, then returns the new canvas and the next step's text, or says the instruction is finished. `MIN_STEPS_PER_INSTRUCTION` and `MAX_STEPS_PER_INSTRUCTION` apply as in the app. |
+| `get_canvas` | The current canvas, with or without the grid. |
+| `undo` | Removes the last `paint` call. |
+| `save_picture` | Writes the PNG and the paint calls (with plans) as JSON to `MCP_OUTPUT_DIR`. |
+
+The live view (`packages/client/live.html`, served by the MCP server on `MCP_LIVE_PORT`) animates each `paint` call at the chosen draw speed and shows the painter's notes. In development, `npm run dev -w @vanbot/client` also proxies it at http://localhost:5173/live.html.
+
+Differences from the app: the model is whatever you pick in the Claude app, which also adds its own system prompt; the guide arrives as a tool result, not as the system prompt; the tool cannot be forced; and there is no prompt caching to tune. The picture lives in the MCP server process (one per Claude app, shared by its chats) and is lost when it stops, so save what you want to keep. `npm run mcp-smoke -w @vanbot/server` checks the built server without a Claude app.
 
 ## Artists (style personas)
 

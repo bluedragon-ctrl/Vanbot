@@ -9,11 +9,15 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js",
-    "smoke": "tsx --conditions=source src/smoke.ts"
+    "smoke": "tsx --conditions=source src/smoke.ts",
+    "mcp": "node dist/mcp/index.js",
+    "mcp-smoke": "tsx --conditions=source src/mcp/smoke.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/canvas": "^1.2.1",
     "@vanbot/shared": "*",
     "dotenv": "^18.0.10",
     "hono": "^4.13.23",

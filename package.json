@@ -21,7 +21,9 @@
     "test": "npm test -w @vanbot/paint -w @vanbot/shared",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "render": "tsx --conditions=source tools/render-strokes.ts",
-    "dump-prompts": "tsx --conditions=source tools/dump-prompts.ts"
+    "dump-prompts": "tsx --conditions=source tools/dump-prompts.ts",
+    "mcp": "npm run mcp -w @vanbot/server",
+    "mcp-config": "node tools/mcp-config.mjs"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",

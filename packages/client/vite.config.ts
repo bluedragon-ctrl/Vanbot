@@ -6,7 +6,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
 
 export default defineConfig(({ mode }) => {
-  // The single .env lives at the repo root; we only need PORT for the proxy.
+  // The single .env lives at the repo root; we only need the ports for the proxy.
   const env = loadEnv(mode, repoRoot, "");
   const apiPort = env.PORT || "8787";
   return {
@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         "/api": `http://localhost:${apiPort}`,
+        // Live view of the MCP server (npm run mcp).
+        "/mcp-live": `http://localhost:${env.MCP_LIVE_PORT || "8790"}`,
       },
     },
     build: {
@@ -27,6 +29,7 @@ export default defineConfig(({ mode }) => {
         input: {
           main: resolve(here, "index.html"),
           test: resolve(here, "test.html"),
+          live: resolve(here, "live.html"),
         },
       },
     },
