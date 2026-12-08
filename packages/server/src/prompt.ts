@@ -1,4 +1,4 @@
-import { MEDIA, MEDIUM_PARAMS, type Medium, type StylePersona } from "@vanbot/shared";
+import { FIGURE_GUIDANCE, MEDIA, MEDIUM_PARAMS, type Medium, type StylePersona } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 /**
@@ -124,16 +124,18 @@ Fill the \`plan\` field first with a short composition plan: what you will paint
 
 /**
  * The style persona block, sent as a second system block after the base
- * prompt (its own cache breakpoint), or null for a style without guidance.
+ * prompt (its own cache breakpoint): the style guidance, medium and how the
+ * artist draws people and animals.
  */
-export function buildStylePrompt(style: StylePersona, chosenMedium?: Medium): string | null {
+export function buildStylePrompt(style: StylePersona, chosenMedium?: Medium): string {
   const medium =
     chosenMedium && chosenMedium !== style.defaultMedium
       ? `Medium: the person chose ${chosenMedium} (${MEDIUM_PARAMS[chosenMedium].description}) for this painting instead of the style's ${style.defaultMedium}. Every stroke without its own \`medium\` is painted in ${chosenMedium}, whatever the \`paint\` call sets; paint for it (keep the style's composition, palette and level of detail), and set \`medium\` on single strokes only for deliberate contrast.`
       : `Default medium for this style: ${style.defaultMedium}${
           style.defaultTexture !== undefined ? ` (texture ${style.defaultTexture})` : ""
         }. Strokes without their own \`medium\` use it unless the \`paint\` call sets one.`;
-  if (!style.guidance.trim()) return `# Style: ${style.name}\n\n${medium}`;
+  const figures = `## People and animals\n\n${FIGURE_GUIDANCE[style.figures]}`;
+  if (!style.guidance.trim()) return `# Style: ${style.name}\n\n${medium}\n\n${figures}`;
   return `# Style: ${style.name}
 
 The person chose this painting style. Follow these preferences for everything you paint; where they conflict with the general tips above, the style wins (the stroke format and the rules about coordinates, budget and steps still apply).
@@ -141,6 +143,8 @@ The person chose this painting style. Follow these preferences for everything yo
 ${style.guidance.trim()}
 
 ${medium}
+
+${figures}
 
 The style applies to what you paint now. If the canvas already contains parts in another style, keep them as they are unless the instruction asks you to restyle or repaint them.`;
 }

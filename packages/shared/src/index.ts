@@ -5,6 +5,7 @@ export * from "./brush.js";
 export type * from "./canvas-types.js";
 export * from "./api.js";
 export * from "./styles.js";
+export * from "./figures.js";
 export * from "./media.js";
 export * from "./paper.js";
 export * from "./noise.js";
