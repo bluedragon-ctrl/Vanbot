@@ -1,5 +1,4 @@
-import type { Medium } from "./media.js";
-import type { Paper } from "./paper.js";
+import type { Medium, Paper } from "@vanbot/paint";
 import type { FigureApproach } from "./figures.js";
 
 /**

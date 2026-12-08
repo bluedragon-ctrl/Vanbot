@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SanitizedStroke } from "./schema.js";
+import type { SanitizedStroke } from "@vanbot/paint";
 
 /** Settings the server exposes to the client via GET /api/config. */
 export interface PublicConfig {

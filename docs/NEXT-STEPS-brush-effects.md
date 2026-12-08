@@ -52,7 +52,7 @@ Reasons to keep our engine: deterministic identical pixels (Claude's view = canv
 
 ---
 
-## 2. Current engine (`packages/shared/src/brush.ts`)
+## 2. Current engine (`packages/paint/src/brush.ts`)
 
 Per stroke:
 1. `computeStamps(stroke)` (sampling.ts) → stamps at even arc-length spacing, interpolated width.
