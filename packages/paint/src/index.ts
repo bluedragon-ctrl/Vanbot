@@ -1,10 +1,38 @@
-export * from "./schema.js";
-export * from "./sanitize.js";
-export * from "./sampling.js";
-export * from "./brush.js";
+/**
+ * @vanbot/paint: the public API. Everything not exported here (effect passes,
+ * masks, noise, tile caches) is internal and may change freely.
+ */
+
+// Stroke format and sanitizing.
+export {
+  BRUSH_SHAPES,
+  ColorSchema,
+  DEFAULT_ASPECT,
+  MAX_SEGMENTS,
+  PointSchema,
+  SegmentSchema,
+  StrokeSchema,
+  type BrushShape,
+  type Point,
+  type SanitizedSegment,
+  type SanitizedStroke,
+  type Segment,
+  type Stroke,
+} from "./schema.js";
+export { MIN_ASPECT, WET_MEDIA, sanitizeStroke, sanitizeStrokes, type SanitizeOptions, type SanitizeResult } from "./sanitize.js";
+export { computeStamps, pathLength, type Stamp } from "./sampling.js";
+
+// Rendering.
+export {
+  createBrushRenderer,
+  fillBackground,
+  renderStroke,
+  renderStrokes,
+  type BrushRenderer,
+  type BrushTip,
+} from "./brush.js";
 export type * from "./canvas-types.js";
-export * from "./media.js";
-export * from "./paper.js";
-export * from "./noise.js";
-export * from "./effects.js";
-export * from "./mask.js";
+
+// Media and papers.
+export { DEFAULT_MEDIUM, MEDIA, MEDIUM_PARAMS, isMedium, type Medium, type MediumParams } from "./media.js";
+export { DEFAULT_PAPER, PAPERS, PAPER_PARAMS, isPaper, type Paper, type PaperParams } from "./paper.js";

@@ -280,6 +280,9 @@ export const MEDIUM_PARAMS: Record<Medium, MediumParams> = {
   },
 };
 
+/** Texture strength multiplier for the effect strengths above: 1 at texture 0.5, 2 at 1, 0 at 0. */
+export const textureScale = (texture: number) => 2 * Math.min(1, Math.max(0, texture));
+
 export const DEFAULT_MEDIUM: Medium = "digital";
 
 export function isMedium(v: unknown): v is Medium {

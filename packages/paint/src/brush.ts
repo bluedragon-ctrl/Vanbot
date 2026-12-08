@@ -1,5 +1,5 @@
 import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
-import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds, type RevealCache, type WetMap } from "./effects.js";
+import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds, type RevealCache, type WetMap } from "./effects/index.js";
 import type { MediumParams } from "./media.js";
 import { maskScale, renderCoverage, stampRects } from "./mask.js";
 import { computeStamps } from "./sampling.js";
