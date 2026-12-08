@@ -10,12 +10,12 @@ import { MEDIA, STYLES } from "@vanbot/shared";
 import { buildPaintingPrompt, buildSystemPrompt } from "../packages/server/src/prompt.js";
 
 const outDir = process.argv[2] ?? "prompts";
-const maxSteps = Number(process.argv[3] ?? 3);
+const maxSteps = Number(process.argv[3] ?? 5);
 const matrix = process.argv[4] === "all";
 mkdirSync(outDir, { recursive: true });
 const cfg = {
   CANVAS_WIDTH: 1024, CANVAS_HEIGHT: 1024, BACKGROUND_COLOR: "#ffffff",
-  MAX_STROKES_PER_STEP: 150, MAX_STEPS_PER_INSTRUCTION: maxSteps,
+  MAX_STROKES_PER_STEP: 150, MAX_STEPS_PER_INSTRUCTION: maxSteps, MIN_STEPS_PER_INSTRUCTION: 3,
   GRID_OVERLAY: true, PLAN_FIELD: true,
 } as Parameters<typeof buildSystemPrompt>[0];
 const base = buildSystemPrompt(cfg, { toolForced: false });

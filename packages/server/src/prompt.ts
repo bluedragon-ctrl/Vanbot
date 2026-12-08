@@ -10,6 +10,63 @@ import {
 import type { ServerConfig } from "./config.js";
 
 /**
+ * What a step is for. Step 1 sketches the big picture, the steps up to about
+ * 60% of the budget review and fix it, the rest add details, and the last
+ * step fixes them. With 5 steps: 1 sketch, 2 big, 3 bigFinal, 4 details,
+ * 5 detailFixes. Undefined with a single step.
+ */
+export type StepPhase = "sketch" | "big" | "bigFinal" | "details" | "detailFixes" | "detailsLast";
+
+export function stepPhase(step: number, maxSteps: number): StepPhase | undefined {
+  if (maxSteps < 2) return undefined;
+  if (step <= 1) return "sketch";
+  const bigEnd = Math.max(1, Math.round(maxSteps * 0.6));
+  if (step < bigEnd) return "big";
+  if (step === bigEnd) return "bigFinal";
+  if (step >= maxSteps) return step === bigEnd + 1 ? "detailsLast" : "detailFixes";
+  return "details";
+}
+
+const PHASE_TEXT: Record<StepPhase, string> = {
+  sketch:
+    "Phase: big-picture sketch. Lay in the whole composition: the main shapes at their final size and place, the main colour masses and light. Where the artist paints the background, cover the canvas edge to edge with opaque base colours (strokes that start and end at or beyond the edges); where the artist leaves it bare, leave it bare. Paint the subject so it already reads: a field of flowers is many flower marks, not a flat block of colour. No small details yet.",
+  big: "Phase: big picture, review and fix. Judge the large things: does the subject read, composition, size and placement of the main shapes, the background (edge to edge, or bare if the artist leaves it bare), colour masses, light and shadow. Fix those; leave small flaws and add no small details yet.",
+  bigFinal:
+    "Phase: final big-picture fixes. This is the last step for large changes: after it, large areas and main shapes stay as they are, so the subject must read clearly at the end of this step. Fix what is still wrong at that scale; no small details yet.",
+  details:
+    "Phase: details. The big picture is settled: do not repaint large areas or move main shapes. Refine what is there: accents, textures, highlights and small details, in the artist's way. Details refine the subject; they do not paint it for the first time.",
+  detailFixes: "Phase: detail fixes. Check the details from the steps before and fix the ones that do not work.",
+  detailsLast:
+    "Phase: details. The big picture is settled: do not repaint large areas or move main shapes. Add the details the painting needs, simply and carefully: nothing will review this step.",
+};
+
+/** The phases for a step budget, as one sentence for the system prompt. */
+function phaseOutline(maxSteps: number): string {
+  const names: Record<StepPhase, string> = {
+    sketch: "big-picture sketch",
+    big: "review and fix the big picture",
+    bigFinal: "final big-picture fixes (the last step for large changes)",
+    details: "details",
+    detailFixes: "detail fixes",
+    detailsLast: "details",
+  };
+  const parts: string[] = [];
+  let from = 1;
+  for (let k = 1; k <= maxSteps; k++) {
+    const p = stepPhase(k, maxSteps)!;
+    if (k < maxSteps && stepPhase(k + 1, maxSteps) === p) continue;
+    parts.push(`${from === k ? `step ${k}` : `steps ${from}–${k}`}: ${names[p]}`);
+    from = k + 1;
+  }
+  return parts.join("; ");
+}
+
+/** Steps before `done: true` counts, never above the maximum (1 = no minimum). */
+export function minSteps(c: Pick<ServerConfig, "MIN_STEPS_PER_INSTRUCTION" | "MAX_STEPS_PER_INSTRUCTION">): number {
+  return Math.max(1, Math.min(c.MIN_STEPS_PER_INSTRUCTION ?? 1, c.MAX_STEPS_PER_INSTRUCTION));
+}
+
+/**
  * The system prompt. Kept in its own file so it is easy to tune.
  * It only depends on server config, so it is identical for every request and
  * can be prompt-cached.
@@ -77,7 +134,9 @@ Tips:
   - Long tapered forms (leaves, blades of grass, flames, brush marks): one curved stroke with \`widthEnd\` smaller than \`width\`.
 - Irregular natural forms (rocks, cliffs, hills, bushes, tree crowns, clouds) are not one smooth ellipse: build them from several overlapping strokes of different sizes and angles, in two or three related tones (a darker shadow side, a lighter lit side), with an uneven outline.
 - Repeated marks (dabs, waves, ripples, reflections, grass, leaves, stars, sparkles) must look hand-made: vary their size, angle, spacing and color from mark to mark, stagger and overlap them, and cluster them where the form needs them. Never lay them out in regular rows, columns or grids with even spacing.
-- Later steps: repaint only what is wrong, and keep the order of things. If you repaint an area that something in front of it overlaps (sea over the lower half of a setting sun, sky behind a tree), paint the area first and then only the parts of the front object that it covered, or leave it; never stamp the whole object behind it again on top.`);
+- Later steps: repaint only what is wrong, and keep the order of things. If you repaint an area that something in front of it overlaps (sea over the lower half of a setting sun, sky behind a tree), paint the area first and then only the parts of the front object that it covered, or leave it; never stamp the whole object behind it again on top.
+- To hide a seam, stripe, gap or stray mark, paint over it with opaque strokes (opacity 1, hardness 0.6 or more) in the colour, medium and stroke direction of the area around it, so the cover blends into its texture; make the cover only a little larger than the flaw. Never "blend" it with soft or semi-transparent strokes: they leave new stripes and blotches.
+- If a form still looks wrong after you corrected it once, stop patching it: cover only that form with opaque paint matching the area around it, and paint the form again from scratch in a few clean strokes.`);
 
   sections.push(`# Media
 
@@ -103,20 +162,41 @@ The image of the canvas you receive may have a faint grey grid every 100 px, lab
 - When asked to change something ("make the sun bigger", "add a boat", "make it night"), change only what was asked and keep the rest of the painting. Look at the current canvas image to see what is already there and where.
 - If an instruction is unclear, make a reasonable artistic choice.`);
 
-  sections.push(`# Budget and steps
-
-- At most ${maxStrokes} strokes per \`paint\` call; extra strokes are ignored.
-- You get up to ${maxSteps} \`paint\` call${maxSteps === 1 ? "" : "s"} (steps) per instruction. After each call the strokes are painted and, if you set \`done: false\`, you receive the updated canvas as the result of your call (your earlier calls stay in the conversation) and can continue or correct.
-- Set \`done: true\` when the instruction is fulfilled. Set \`done: false\` if more work is needed, or after a first step that painted a new scene or several parts, so you can review the result. In the last step you must finish.${
-    maxSteps > 1
-      ? "\n- In every step after the first, review the canvas before you paint: find the concrete flaws, then fix only those."
-      : ""
-  }`);
+  const minStepCount = minSteps(c);
+  const budget = [
+    `- At most ${maxStrokes} strokes per \`paint\` call; extra strokes are ignored.`,
+    `- You get up to ${maxSteps} \`paint\` call${maxSteps === 1 ? "" : "s"} (steps) per instruction${
+      minStepCount > 1 ? `, and you will get at least ${minStepCount}` : ""
+    }. After each call the strokes are painted and, if you set \`done: false\`, you receive the updated canvas as the result of your call (your earlier calls stay in the conversation) and can continue or correct.`,
+  ];
+  if (maxSteps > 1 && c.STEP_PHASES) {
+    budget.push(
+      `- Work in phases, from the big picture to the details: ${phaseOutline(maxSteps)}. Each step's text names its phase. The phases are for a new painting or a large change; for a small change to an existing painting, just make the change and check it in the next step.`,
+      "- Plan as you go. In step 1, plan what this step paints and outline roughly what each later phase will do. The outline is a draft, not a commitment: after every step, look at the result and rewrite the plan for the steps that are left, based on what worked and what did not.",
+    );
+  } else if (maxSteps > 1) {
+    budget.push(
+      "- Work in passes and plan as you go. In step 1, plan what this step paints and outline roughly what the later steps will do. The outline is a draft, not a commitment: after every step, look at the result and rewrite the plan for the steps that are left, based on what worked and what did not.",
+    );
+  }
+  if (maxSteps > 1) {
+    budget.push(
+      "- In every step after the first, review the canvas before you paint: find the concrete flaws, update the plan, then fix those flaws and continue the work. Keep what already works.",
+    );
+  }
+  budget.push(
+    minStepCount > 1
+      ? `- \`done: true\` counts from step ${minStepCount} on; set it when the instruction is fulfilled and no serious flaw is left. Before step ${minStepCount} it only counts in a step that paints no strokes because nothing needs changing. In the last step you must finish.`
+      : "- Set `done: true` when the instruction is fulfilled. Set `done: false` if more work is needed, or after a first step that painted a new scene or several parts, so you can review the result. In the last step you must finish.",
+  );
+  sections.push(`# Budget and steps\n\n${budget.join("\n")}`);
 
   if (c.PLAN_FIELD) {
     sections.push(`# Plan
 
-Fill the \`plan\` field first with a short composition plan: what you will paint in this call, with rough coordinates, sizes and colors. Keep it brief. Then list the strokes.`);
+Fill the \`plan\` field first with a short composition plan: what you will paint in this call, with rough coordinates, sizes and colors${
+      maxSteps > 1 ? ", and a rough outline of the steps after it (updated in every step)" : ""
+    }. Keep it brief. Then list the strokes.`);
   }
 
   return sections.join("\n\n");
@@ -175,24 +255,42 @@ export function buildInstructionText(args: {
   instruction: string;
   step: number;
   maxSteps: number;
+  /** Steps before `done: true` counts (1 = no minimum). */
+  minSteps?: number;
   totalStrokesSoFar: number;
   /** Whether the `paint` tool has a `plan` field to write the review into. */
   planField?: boolean;
+  /** Give each step a phase (STEP_PHASES). */
+  phases?: boolean;
   /** The text answers Claude's own previous `paint` call (shown above it). */
   afterOwnCall?: boolean;
   /** That previous call was cut off at the output token limit. */
   cutOff?: boolean;
 }): string {
   const { instruction, step, maxSteps, totalStrokesSoFar, planField, afterOwnCall, cutOff } = args;
+  const minSteps = Math.min(args.minSteps ?? 1, maxSteps);
   const strokes = `${totalStrokesSoFar} stroke${totalStrokesSoFar === 1 ? "" : "s"}`;
+  const left = maxSteps - step;
+  const stepsLeft = `${left} more step${left === 1 ? "" : "s"} at most after this one`;
+  const phase = args.phases ? stepPhase(step, maxSteps) : undefined;
   const lines: string[] = [];
   if (step <= 1) {
     lines.push(`Current instruction: ${instruction}`);
     lines.push("");
     lines.push(`This is step 1 of at most ${maxSteps}. The image above is the current canvas.`);
-    if (maxSteps > 1) {
+    if (phase) {
+      lines.push(PHASE_TEXT[phase]);
       lines.push(
-        "Unless the change is small, set done: false at the end of this step so you can review the result in the next step.",
+        "Plan this step, and outline roughly what each later phase will do; you will revise that outline after each step. For a small change to an existing painting, skip the phases and just make the change.",
+      );
+      if (minSteps <= 1) lines.push("Unless the change is small, set done: false at the end of this step so you can review the result.");
+    } else if (minSteps > 1) {
+      lines.push(
+        `You will see the result and continue for at least ${minSteps} steps, so treat this step as the first pass, not the whole painting. Plan this step, and outline roughly what the later steps will do; you will revise that outline after each step.`,
+      );
+    } else if (maxSteps > 1) {
+      lines.push(
+        "Unless the change is small, set done: false at the end of this step so you can review the result in the next step. If you will continue, outline roughly what the later steps will do; you will revise that outline after each step.",
       );
     }
   } else {
@@ -212,6 +310,7 @@ export function buildInstructionText(args: {
         `This is step ${step} of at most ${maxSteps}. The image above is the current state after your previous ${strokes} for this instruction.`,
       );
     }
+    if (phase) lines.push(PHASE_TEXT[phase]);
     lines.push("");
     lines.push(
       afterOwnCall
@@ -226,13 +325,39 @@ export function buildInstructionText(args: {
       "- wrong placement, size, proportion or overlap order;",
       "- flat light, weak contrast or no clear focal point.",
     );
+    if (left > 0) {
+      lines.push(
+        `Then update your plan from what you see: what worked, what did not, and what is left. Change the outline from the earlier steps where the result calls for it; it is a draft, not a commitment. You have ${stepsLeft}.`,
+      );
+    }
     lines.push(
       planField
-        ? 'Write the review at the start of the `plan` field ("Review: ..."), then what you will paint to fix each flaw ("Fixes: ...").'
-        : "Decide what you will paint to fix each flaw before you list the strokes.",
+        ? left > 0
+          ? 'Write it in the `plan` field: the review ("Review: ..."), the updated plan for the steps that are left ("Plan: ..."), then what this step paints, including the fix for each flaw ("Now: ...").'
+          : 'Write it in the `plan` field: the review ("Review: ..."), then what this step paints, including the fix for each flaw ("Now: ...").'
+        : "Decide what this step paints, including the fix for each flaw, before you list the strokes.",
     );
     lines.push(
-      "Then fix those flaws, worst first, and add what is still missing. Keep what already works: repaint an area only where it is wrong. Set done: true when no serious flaw is left.",
+      "Then fix those flaws, worst first, and continue the work. Keep what already works: repaint an area only where it is wrong.",
+    );
+    if (afterOwnCall && left > 0) {
+      lines.push(
+        "If a flaw from your previous review is still there, your patch did not work: cover that part with opaque paint in the colour, medium and stroke direction of the area around it and paint the form again from scratch.",
+      );
+    }
+    if (left === 1 && !phase) {
+      lines.push(
+        "Only one more step can check this one. Add no new elements and no new kinds of marks now: finish the corrections so the last step only needs small touches.",
+      );
+    } else if (left === 0 && phase !== "detailsLast") {
+      lines.push(
+        "Nothing will review this step. Make only small, safe corrections, add no new elements or new kinds of marks, and leave a flaw rather than risk a fix you cannot check.",
+      );
+    }
+    lines.push(
+      step < minSteps
+        ? `done: true counts from step ${minSteps} on. Before that it only counts if you paint no strokes because nothing needs changing.`
+        : "Set done: true when no serious flaw is left.",
     );
   }
   if (step >= maxSteps) lines.push("This is the last step: finish the painting and set done: true.");

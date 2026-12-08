@@ -13,7 +13,7 @@ import {
 } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
-import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt } from "./prompt.js";
+import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, minSteps } from "./prompt.js";
 
 /**
  * How to ask a given model for "thinking off / on" and whether it accepts a
@@ -132,8 +132,10 @@ export function buildMessages(args: PaintArgs, c: ServerConfig): Anthropic.Messa
       instruction: args.instruction,
       step: k,
       maxSteps: c.MAX_STEPS_PER_INSTRUCTION,
+      minSteps: minSteps(c),
       totalStrokesSoFar: total,
       planField: c.PLAN_FIELD,
+      phases: c.STEP_PHASES,
       afterOwnCall,
       cutOff,
     });
@@ -178,7 +180,7 @@ export function createPainter(c: ServerConfig) {
   const systemPrompt = buildSystemPrompt(c, { toolForced: policy.forceTool });
 
   console.log(
-    `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD}`,
+    `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD} steps=${minSteps(c)}..${c.MAX_STEPS_PER_INSTRUCTION}${c.STEP_PHASES ? " phases" : ""}`,
   );
 
   /**
@@ -324,6 +326,12 @@ export function createPainter(c: ServerConfig) {
     if (cutOff) {
       console.warn(`${tag} hit MAX_OUTPUT_TOKENS; the stroke list was cut off`);
       done = false; // let the next step continue the work
+    }
+    if (done && step < minSteps(c) && emitted > 0) {
+      // Too early to stop: the next step reviews the result and continues.
+      // A step that paints nothing may stop at any time (nothing to change).
+      console.log(`${tag} done=true before step ${minSteps(c)} (MIN_STEPS_PER_INSTRUCTION); continuing`);
+      done = false;
     }
     console.log(
       `${tag} strokes=${emitted}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${done}`,
