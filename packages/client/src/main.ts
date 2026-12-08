@@ -639,9 +639,9 @@ function showStyleHint() {
   const style = findStyle(styleSelect.value);
   styleHint.textContent = style?.description ?? "";
   // The first option of Medium / Paper follows the style.
-  mediumSelect.options[0].text = `Style (${style?.defaultMedium ?? "digital"})`;
+  mediumSelect.options[0].text = `Artist (${style?.defaultMedium ?? "digital"})`;
   const paper = config.paperTexture || style?.defaultPaper || "smooth";
-  paperSelect.options[0].text = `${config.paperTexture ? "Server" : "Style"} (${paper})`;
+  paperSelect.options[0].text = `${config.paperTexture ? "Server" : "Artist"} (${paper})`;
 }
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
@@ -650,13 +650,13 @@ styleSelect.addEventListener("change", () => {
 
 // ---- medium and paper (override the style's defaults) ----
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-mediumSelect.add(new Option("Style", ""));
+mediumSelect.add(new Option("Artist", ""));
 for (const m of MEDIA) {
   const o = new Option(cap(m), m);
   o.title = MEDIUM_PARAMS[m].description;
   mediumSelect.add(o);
 }
-paperSelect.add(new Option("Style", ""));
+paperSelect.add(new Option("Artist", ""));
 for (const p of PAPERS) {
   const o = new Option(cap(p), p);
   o.title = PAPER_PARAMS[p].description;

@@ -1,4 +1,4 @@
-import { MEDIA, MEDIUM_PARAMS, type Medium, type StylePersona } from "@vanbot/shared";
+import { FIGURE_GUIDANCE, MEDIA, MEDIUM_PARAMS, type Medium, type StylePersona } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 /**
@@ -71,17 +71,6 @@ Tips:
 - Repeated marks (dabs, waves, ripples, reflections, grass, leaves, stars, sparkles) must look hand-made: vary their size, angle, spacing and color from mark to mark, stagger and overlap them, and cluster them where the form needs them. Never lay them out in regular rows, columns or grids with even spacing.
 - Later steps: repaint only what is wrong, and keep the order of things. If you repaint an area that something in front of it overlaps (sea over the lower half of a setting sun, sky behind a tree), paint the area first and then only the parts of the front object that it covered, or leave it; never stamp the whole object behind it again on top.`);
 
-  sections.push(`# People and animals
-
-- Size: make a person who is the subject big: a portrait head 300–450 px tall, a full figure 500–800 px. A head under ~120 px has room for no more than a suggestion of features.
-- Proportions: a standing adult is about 7.5 heads tall: chin at 1 head, nipples at 2, navel at 3, crotch at 4 (the middle of the body), knees at 5.5–6. Shoulders are about 2 head-widths across (narrower for women and children; a child is 4–6 heads tall). Arms hang to mid-thigh, elbows at the waist. Seated, the figure is about 5.5 heads tall: the thighs run forward and are foreshortened, the knees come up, the lower legs go down to the floor.
-- The head is an egg, narrower at the chin. The eyes sit halfway between the top of the skull and the chin, one eye-width apart; the bottom of the nose halfway between the eyes and the chin; the mouth a third of the way from the nose to the chin; the ears between the brow line and the bottom of the nose. Most of the skull is above and behind the eyes, so the hair begins well above them. Eyes are almond shapes (an upper lid line, a darker iris partly covered by the lid, a lower lid line), not circles with dots; draw the upper lid and the iris darkest. Leave the white of the eye small. The nose is mostly shadow: its underside and one side, plus the nostrils, not an outline. The mouth: the line between the lips is darkest; the upper lip is usually in shade, the lower lip lit with a shadow under it. The neck is as wide as the jaw at the ear, about half a head long, and slants forward from the shoulders into the back of the skull.
-- Hair and beards are masses: one or a few broad strokes that wrap the skull (or the jaw) and follow its curve, with a lit side and a shadow side, then a few strokes in the direction of growth at the edges. Never a flat band on top of the head, and never hatching laid over the face.
-- Build bodies from overlapping volumes, never from single lines or stick figures: ribcage (an egg), pelvis (a smaller block), limbs as tapered strokes as wide as the limb (thigh wider than calf, upper arm than forearm), narrowing at the joints. First a light gesture line through the whole body (the curve of the spine, the tilt of shoulders and hips, opposite to each other when standing on one leg), then the volumes along it. Hands are about the size of the face, feet a head long; suggest them with a mitten shape and a few fingers rather than leaving stumps or dots.
-- Clothes hang from the shoulders and hips and fold at the joints; draw them as volumes around the body with a few folds, not as flat rectangles.
-- Light the figure like any other form: a lit side and a shadow side on the face, neck and body, and a cast shadow on the ground (for a full figure). A head-and-shoulders portrait has no ground: model the face as planes (forehead, cheek, side of the nose, jaw) in two or three values, darkest where the head turns away from the light, and let the shoulders run off the bottom edge or fade out. Separate a dark figure from a dark background with a lighter background around it or a light edge on the figure.
-- Animals: the same approach: overlapping masses for chest, belly and haunches, a head with a muzzle, legs as tapered strokes with visible joints (a dog's or horse's hind leg bends backwards at the hock), a tail that continues the line of the spine. Never an ellipse on four sticks.`);
-
   sections.push(`# Media
 
 Every stroke is painted in a medium that gives it the look of real paint. The style sets a default; the \`paint\` call may set its own \`medium\` for all its strokes, and a stroke may override it.
@@ -135,16 +124,18 @@ Fill the \`plan\` field first with a short composition plan: what you will paint
 
 /**
  * The style persona block, sent as a second system block after the base
- * prompt (its own cache breakpoint), or null for a style without guidance.
+ * prompt (its own cache breakpoint): the style guidance, medium and how the
+ * artist draws people and animals.
  */
-export function buildStylePrompt(style: StylePersona, chosenMedium?: Medium): string | null {
+export function buildStylePrompt(style: StylePersona, chosenMedium?: Medium): string {
   const medium =
     chosenMedium && chosenMedium !== style.defaultMedium
       ? `Medium: the person chose ${chosenMedium} (${MEDIUM_PARAMS[chosenMedium].description}) for this painting instead of the style's ${style.defaultMedium}. Every stroke without its own \`medium\` is painted in ${chosenMedium}, whatever the \`paint\` call sets; paint for it (keep the style's composition, palette and level of detail), and set \`medium\` on single strokes only for deliberate contrast.`
       : `Default medium for this style: ${style.defaultMedium}${
           style.defaultTexture !== undefined ? ` (texture ${style.defaultTexture})` : ""
         }. Strokes without their own \`medium\` use it unless the \`paint\` call sets one.`;
-  if (!style.guidance.trim()) return `# Style: ${style.name}\n\n${medium}`;
+  const figures = `## People and animals\n\n${FIGURE_GUIDANCE[style.figures]}`;
+  if (!style.guidance.trim()) return `# Style: ${style.name}\n\n${medium}\n\n${figures}`;
   return `# Style: ${style.name}
 
 The person chose this painting style. Follow these preferences for everything you paint; where they conflict with the general tips above, the style wins (the stroke format and the rules about coordinates, budget and steps still apply).
@@ -152,6 +143,8 @@ The person chose this painting style. Follow these preferences for everything yo
 ${style.guidance.trim()}
 
 ${medium}
+
+${figures}
 
 The style applies to what you paint now. If the canvas already contains parts in another style, keep them as they are unless the instruction asks you to restyle or repaint them.`;
 }

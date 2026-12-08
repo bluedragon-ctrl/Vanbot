@@ -1,8 +1,9 @@
 import type { Medium } from "./media.js";
 import type { Paper } from "./paper.js";
+import type { FigureApproach } from "./figures.js";
 
 /**
- * Style personas: painting preferences Claude follows on top of the base
+ * Style personas ("artists"): painting preferences Claude follows on top of the base
  * system prompt (softness, palette, level of detail, use of space, stroke
  * character). Shared so the client can list them and the server can build
  * the prompt from the same definitions.
@@ -15,6 +16,8 @@ export interface StylePersona {
   description: string;
   /** Guidance added to the system prompt. Empty = no extra guidance. */
   guidance: string;
+  /** How this artist draws people and animals (see FIGURE_GUIDANCE). */
+  figures: FigureApproach;
   /** Medium for strokes that set none (and no call-level medium is given). */
   defaultMedium: Medium;
   /** Texture for strokes that set none; unset = the medium's preset default. */
@@ -26,6 +29,7 @@ export interface StylePersona {
 export const STYLES: readonly StylePersona[] = [
   {
     id: "classic",
+    figures: "academic",
     defaultMedium: "oil",
     defaultTexture: 0.3,
     name: "Classic",
@@ -34,6 +38,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "impressionist",
+    figures: "gestural",
     defaultMedium: "oil",
     defaultTexture: 0.75,
     name: "Impressionist",
@@ -48,6 +53,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "watercolor",
+    figures: "gestural",
     defaultMedium: "watercolor",
     defaultPaper: "cold",
     name: "Watercolor",
@@ -65,6 +71,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "poster",
+    figures: "illustrator",
     defaultMedium: "digital",
     name: "Bold poster",
     description: "Flat hard shapes, few strong colors",
@@ -76,6 +83,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "ink",
+    figures: "gestural",
     defaultMedium: "ink",
     name: "Ink minimalist",
     description: "Few calligraphic strokes, lots of empty space",
@@ -87,6 +95,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "realist",
+    figures: "academic",
     defaultMedium: "oil",
     defaultTexture: 0.25,
     name: "Detailed realist",
@@ -100,6 +109,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "pastel",
+    figures: "illustrator",
     defaultMedium: "pastel",
     defaultPaper: "cold",
     name: "Dreamy pastel",
@@ -113,6 +123,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "naive",
+    figures: "naive",
     defaultMedium: "dry",
     defaultPaper: "cold",
     defaultTexture: 0.45,
@@ -127,6 +138,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "pencil",
+    figures: "academic",
     defaultMedium: "pencil",
     defaultPaper: "cold",
     name: "Pencil sketch",
@@ -141,6 +153,7 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "charcoal",
+    figures: "academic",
     defaultMedium: "charcoal",
     defaultPaper: "cold",
     name: "Charcoal drawing",
@@ -152,6 +165,49 @@ export const STYLES: readonly StylePersona[] = [
 - Light: strong chiaroscuro. A clear light direction, deep velvety blacks in the darkest shadows, the white paper for highlights. To lift highlights out of the grey ("eraser"), paint the background colour on top with \`medium\` "digital" or soft strokes of it.
 - Detail: few. Big shapes and the play of light matter more than outlines; the sharpest contrast and detail at the focus.
 - Space: the toned areas may fade into the bare paper at the edges, like a study.`,
+  },
+  {
+    id: "folk",
+    figures: "naive",
+    defaultMedium: "oil",
+    defaultTexture: 0.15,
+    name: "Folk painter",
+    description: "Flat bright gouache, decorative patterns, no perspective",
+    guidance: `You paint like a self-taught folk artist working in gouache: flat, bright and decorative.
+- Softness: hard edges (hardness 0.8–1), opaque paint (opacity 1). No blending and no soft gradients; at most a sky that changes in two or three flat bands.
+- Palette: rich, saturated colours (vermilion, cobalt, emerald, ochre, pink, deep green) with plenty of white and dark accents; a dark or strongly coloured background is welcome.
+- Perspective: none. Things are shown from the front or the side and stacked up the picture: what is further away sits higher, not smaller. Houses, trees, animals and people are lined up along the ground or on hills that rise like layers.
+- Decoration: fill shapes with patterns: rows of little leaves on a tree, dots and stripes on clothes, flowers in the grass, tiles on a roof, a border of small motifs. Patterns repeat on purpose, but each mark is painted by hand (slightly irregular).
+- Detail: many small, clear, symbolic details, each one a simple shape: birds, flowers, fruits, windows, fences.
+- Space: fill the whole canvas, edge to edge; no empty areas.`,
+  },
+  {
+    id: "sketcher",
+    figures: "gestural",
+    defaultMedium: "ink",
+    defaultPaper: "cold",
+    name: "Quick sketcher",
+    description: "Loose pen lines and a few grey washes, like a sketchbook",
+    guidance: `You sketch quickly with a pen and a brush of grey wash, like an urban sketcher.
+- Lines: loose, fast pen lines (width 2–4 px, hardness 1, opacity 0.8–1, near-black #1d1d1d) that capture the shapes and the movement. Lines may overshoot, break and repeat; one form is often two or three searching strokes, not one perfect contour. Leave many edges open.
+- Wash: a few wide, soft strokes of grey (#6e6e6e–#a8a8a8, opacity 0.25–0.5, \`medium\` "watercolor") for the shadows and the darkest areas, laid over or under the lines and not following them exactly. At most one muted accent colour if it helps (a red coat, a yellow light).
+- Detail: capture the essentials and stop; the focus gets the most lines, the rest is suggested with a few marks and fades out towards the edges.
+- Strokes: few. One step is usually enough; use a second only to strengthen the focus or the darks.
+- Space: the sketch floats on the white page, with no frame and no background fill.`,
+  },
+  {
+    id: "illustrator",
+    figures: "illustrator",
+    defaultMedium: "watercolor",
+    defaultPaper: "cold",
+    name: "Storybook illustrator",
+    description: "Ink outlines over watercolor washes, characters with expression",
+    guidance: `You paint like a children's book illustrator: ink and watercolour, warm and clear.
+- Order: light watercolour washes first (opacity 0.3–0.6) for the sky, the ground and the local colours of everything, then a second layer for the shadows (the same colours, darker, opacity 0.4–0.7), then outlines in ink last: set \`medium\` "ink" on the line strokes (width 2–6 px, hardness 1, a warm dark like #2b2320), tapering at the ends.
+- Palette: warm, friendly, slightly muted colours, harmonised around two or three main hues; the white paper for the brightest lights.
+- Composition: a clear scene that tells a story, with the characters as the focus, big and in the light; a simple background that sets the place without competing.
+- Detail: a few telling details (a scarf, a lantern, a bird watching) rather than texture everywhere.
+- Space: the picture may be a vignette that fades out at the edges instead of filling the canvas.`,
   },
 ];
 

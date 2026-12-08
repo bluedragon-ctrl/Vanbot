@@ -116,16 +116,16 @@ No `segments` means a single stamp (dot, filled circle, filled square, leaf). A 
 - **Stop** cancels the current request and the remaining steps; strokes already painted stay (Undo removes them).
 - **Undo** reverts the whole last instruction, all its steps. **Clear** wipes the canvas and the instruction history (it can be undone too).
 - **Export PNG** downloads the painting. **Save strokes** downloads the full stroke log as JSON. **Load strokes** replays such a log, or a plain array of strokes.
-- **Style** picks a style persona for the next instructions (see below). The choice is remembered in the browser, and each instruction in the list shows the style it was painted with.
+- **Artist** picks a style persona (artist) for the next instructions (see below). The choice is remembered in the browser, and each instruction in the list shows the style it was painted with.
 - **Draw speed** sets how strokes appear (remembered in the browser). *Instant* paints everything at once; *Fast* (default) shows strokes one by one with the `ANIMATION_MS_PER_STROKE` delay; *Normal*, *Slow* and *Very slow* draw each stroke gradually along its path, like a moving brush, and pause between strokes; *Step by step* draws one stroke each time you press **Next** (or the N key). You can change the speed while painting; it applies at once. The next Claude step starts only after the current step's strokes are drawn.
 - **Replay** repaints the whole picture from the empty canvas at the chosen draw speed, to show how it was painted. **Stop** ends the replay and puts the finished picture back. Loading strokes also uses the draw speed; Stop there skips the rest of the animation.
 - `/test.html` is a brush test page: paste stroke JSON and press Render. It works without the API and is meant for tuning the brush engine.
 
-## Style personas
+## Artists (style personas)
 
-A style persona is a set of painting preferences Claude follows: edge softness, palette, level of detail, use of empty space and stroke character. Pick one in the Style menu before an instruction; you can switch styles between instructions (for example a watercolor background, then ink details).
+An artist (style persona) is a set of painting preferences Claude follows: edge softness, palette, level of detail, use of empty space, stroke character, and how it draws people and animals. Pick one in the Artist menu before an instruction; you can switch styles between instructions (for example a watercolor background, then ink details).
 
-The **Medium** and **Paper** menus below Style override the style's defaults for new instructions ("Style (…)" = the style's own). A chosen medium replaces the style's default medium and any call-level medium the model sets, and the model is told about it; it may still give single strokes another medium for contrast. A chosen paper replaces `PAPER_TEXTURE` and the style's paper. Both choices are remembered in the browser.
+The **Medium** and **Paper** menus below Artist override the artist's defaults for new instructions ("Artist (…)" = the artist's own). A chosen medium replaces the style's default medium and any call-level medium the model sets, and the model is told about it; it may still give single strokes another medium for contrast. A chosen paper replaces `PAPER_TEXTURE` and the style's paper. Both choices are remembered in the browser.
 
 | Style | Character |
 |---|---|
@@ -139,10 +139,22 @@ The **Medium** and **Paper** menus below Style override the style's defaults for
 | Naive / childlike | Bright colors, dark outlines, flat symbolic shapes. |
 | Pencil sketch | Graphite greys: light construction lines, varied line weight, hatching and cross-hatching, smudged soft tone, white paper for highlights. |
 | Charcoal drawing | Big masses of tone smudged into soft transitions, gestural lines, velvety blacks, strong light and shadow. |
+| Folk painter | Flat, bright gouache, decorative patterns, no perspective, the canvas filled edge to edge. |
+| Quick sketcher | Loose pen lines and a few grey washes on the white page, like an urban sketchbook. |
+| Storybook illustrator | Watercolor washes with ink outlines on top, expressive characters, warm palette. |
 
-Each persona also has a default paint medium (and optionally a texture strength): classic oil (texture 0.3), impressionist oil (0.75), watercolor watercolor, poster digital, ink ink, realist oil (0.25), pastel pastel, naive dry (0.45), pencil pencil, charcoal charcoal. Watercolor, pastel, naive, pencil and charcoal draw on cold-pressed paper (`defaultPaper`).
+Each persona also has a default paint medium (and optionally a texture strength): classic oil (texture 0.3), impressionist oil (0.75), watercolor watercolor, poster digital, ink ink, realist oil (0.25), pastel pastel, naive dry (0.45), pencil pencil, charcoal charcoal, folk oil (0.15), sketcher ink, illustrator watercolor. Watercolor, pastel, naive, pencil, charcoal, sketcher and illustrator draw on cold-pressed paper (`defaultPaper`).
 
-The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, prompt guidance, default medium). To add one, add an entry there; the UI menu and the server pick it up automatically.
+Each artist also picks how it draws people and animals (`figures`, guidance in `packages/shared/src/figures.ts`):
+
+| Approach | Artists | Character |
+|---|---|---|
+| academic | Classic, Detailed realist, Pencil, Charcoal | Observed proportions (7.5 heads), the head as an egg with features placed by measure, volumes, faces modelled in planes. |
+| naive | Naive / childlike, Folk painter | Big heads, figures built from a few simple shapes, dot eyes and rosy cheeks, patterned clothes, friendly animals. |
+| gestural | Impressionist, Watercolor, Ink minimalist, Quick sketcher | Line of action first, masses rather than outlines, features only as shadows, distant figures as dabs. |
+| illustrator | Bold poster, Dreamy pastel, Storybook illustrator | Stylised proportions (5–6 heads), expressive eyes and poses, flat fills, one shadow tone, outlines last. |
+
+The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, prompt guidance, figure approach, default medium). To add one, add an entry there; the UI menu and the server pick it up automatically.
 
 ## Paint media
 
@@ -196,7 +208,7 @@ Choices made where the spec left room, and why.
 - Prompt caching: one `cache_control` breakpoint on the system prompt (tools render before it, so both are cached), one on the style block, and one on the last block of the conversation, so the next step of the same instruction reads the earlier steps from the cache.
 - Across instructions Claude gets only the canvas and the earlier instructions as text; the conversation starts fresh with every instruction. Strokes loaded from a file without an instruction name are not listed as previous instructions.
 - No sampling parameters (`temperature` etc.) are sent; current models reject non-default values.
-- Style personas are a second system block after the base prompt, with its own `cache_control` breakpoint. The base prompt stays cached when you switch styles; each style gets its own cache entry. Classic adds no block. The style block says the style wins over the general tips where they conflict, and that existing parts of the painting stay as they are unless the instruction asks to restyle them. The style id is sent per request (`style` in `POST /api/paint`); unknown ids fall back to `DEFAULT_STYLE`.
+- Style personas are a second system block after the base prompt, with its own `cache_control` breakpoint. The base prompt stays cached when you switch styles; each style gets its own cache entry. Every style block includes its people-and-animals guidance. The style block says the style wins over the general tips where they conflict, and that existing parts of the painting stay as they are unless the instruction asks to restyle them. The style id is sent per request (`style` in `POST /api/paint`); unknown ids fall back to `DEFAULT_STYLE`.
 - Reported `usage.input` includes cache reads and writes; the server log shows the breakdown.
 
 **App**
