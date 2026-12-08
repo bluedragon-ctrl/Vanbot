@@ -1,5 +1,6 @@
 import {
   DEFAULT_ASPECT,
+  MAX_SEGMENTS,
   StrokeSchema,
   type Point,
   type SanitizedSegment,
@@ -15,6 +16,12 @@ export interface SanitizeOptions {
   maxStrokes?: number;
   /** How far outside the canvas points may lie. Default: 5% of the larger side. */
   margin?: number;
+  /**
+   * Longest path a stroke may have, px (measured along its control polygon,
+   * which is never shorter than the curve). Segments past it are dropped.
+   * Default: 4 × the larger canvas side.
+   */
+  maxPathLength?: number;
   /**
    * Defaults for effect fields the stroke does not set (e.g. a call-level
    * medium or the style persona's). Unset: the medium's preset defaults,
@@ -37,6 +44,8 @@ export const MIN_ASPECT = 0.02;
 export const WET_MEDIA: ReadonlySet<Medium> = new Set<Medium>(["watercolor", "ink"]);
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+const dist = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 function normalizeColor(c: string): string {
   let hex = c.slice(1).toLowerCase();
@@ -74,7 +83,14 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
   const width = clamp(s.width, 1, maxWidth);
   const widthEnd = clamp(s.widthEnd ?? s.width, 1, maxWidth);
 
-  const segments: SanitizedSegment[] = (s.segments ?? []).map((seg) => {
+  // Render cost grows with path length: keep at most MAX_SEGMENTS segments
+  // and stop once the path gets longer than maxPathLength.
+  const maxLen = opts.maxPathLength ?? 4 * Math.max(W, H);
+  const start = pt(s.start);
+  const segments: SanitizedSegment[] = [];
+  let prev = start;
+  let len = 0;
+  for (const seg of (s.segments ?? []).slice(0, MAX_SEGMENTS)) {
     // If only one control point is given, use it for both.
     const c1 = seg.c1 ?? seg.c2;
     const c2 = seg.c2 ?? seg.c1;
@@ -83,8 +99,11 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
       out.c1 = pt(c1);
       out.c2 = pt(c2);
     }
-    return out;
-  });
+    len += out.c1 && out.c2 ? dist(prev, out.c1) + dist(out.c1, out.c2) + dist(out.c2, out.end) : dist(prev, out.end);
+    if (len > maxLen && segments.length > 0) break;
+    segments.push(out);
+    prev = out.end;
+  }
 
   const given = s.medium?.trim().toLowerCase();
   const medium: Medium = isMedium(given) ? given : (opts.defaults?.medium ?? DEFAULT_MEDIUM);
@@ -98,7 +117,7 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions): Sanitized
     aspect,
     angle,
     hardness: clamp(s.hardness ?? 1, 0, 1),
-    start: pt(s.start),
+    start,
     segments,
     medium,
     load: clamp(s.load ?? opts.defaults?.load ?? preset.load, 0, 1),

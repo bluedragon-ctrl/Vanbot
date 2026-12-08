@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { MEDIA } from "@vanbot/shared";
+import { MAX_SEGMENTS, MEDIA } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 
 export const PAINT_TOOL_NAME = "paint";
@@ -36,7 +36,8 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
       start: point("[x, y] start point"),
       segments: {
         type: "array",
-        description: "Path as cubic Bézier segments from the previous point. Omit c1/c2 for a straight line. Omit or leave empty for a single stamp at start.",
+        maxItems: MAX_SEGMENTS,
+        description: `Path as cubic Bézier segments from the previous point (max ${MAX_SEGMENTS}). Omit c1/c2 for a straight line. Omit or leave empty for a single stamp at start.`,
         items: {
           type: "object",
           properties: {

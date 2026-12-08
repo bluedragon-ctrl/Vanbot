@@ -109,7 +109,7 @@ interface Stroke {
 
 The `paint` tool input may also carry a call-level `medium` for all its strokes.
 
-No `segments` means a single stamp (dot, filled circle, filled square, leaf). A segment without `c1`/`c2` is a straight line. See `examples/` for stroke files; paste them into `/test.html` or load them with "Load strokes".
+No `segments` means a single stamp (dot, filled circle, filled square, leaf). A segment without `c1`/`c2` is a straight line. See `examples/` for stroke files; paste them into `/test.html` or load them with "Load strokes". A stroke keeps at most 64 segments and a path of at most 4 × the larger canvas side (measured along the control points); sanitizing drops the rest, so one runaway stroke cannot freeze the renderer.
 
 ## Using the app
 
