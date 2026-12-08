@@ -41,7 +41,11 @@ const buttons = {
   load: $<HTMLButtonElement>("load"),
   replay: $<HTMLButtonElement>("replay"),
   next: $<HTMLButtonElement>("next"),
+  newPicture: $<HTMLButtonElement>("newPicture"),
+  repaint: $<HTMLButtonElement>("repaint"),
 };
+const modeHint = $<HTMLParagraphElement>("modeHint");
+const changeNote = $<HTMLParagraphElement>("changeNote");
 const loadFile = $<HTMLInputElement>("loadFile");
 const styleSelect = $<HTMLSelectElement>("style");
 const styleHint = $<HTMLParagraphElement>("styleHint");
@@ -103,6 +107,50 @@ function updateButtons() {
   buttons.next.hidden = !drawSpeed().manual;
   buttons.next.disabled = !waitingForNext;
   buttons.next.classList.toggle("waiting", waitingForNext);
+
+  // Once there is a picture, the main button edits it and New picture starts over.
+  const hasPicture = history.length > 0;
+  buttons.send.textContent = hasPicture ? "Edit" : "Paint";
+  buttons.send.title = hasPicture ? "Change the current picture (Enter)" : "Paint a picture (Enter)";
+  buttons.newPicture.hidden = !hasPicture;
+  buttons.newPicture.disabled = busy;
+  buttons.repaint.disabled = busy || !history.some((r) => r.instruction);
+  input.placeholder = hasPicture ? "e.g. add a boat, make it night" : "e.g. paint a sunset over the sea";
+  modeHint.textContent = hasPicture
+    ? "Edit changes the current picture. New picture starts again on a blank canvas."
+    : "Tell the painter what to paint.";
+  updateChangeNote();
+}
+
+/** The artist, medium and paper chosen now, e.g. "Impressionist, oil, rough paper". */
+function describeSettings() {
+  const parts = [findStyle(styleSelect.value)?.name ?? styleSelect.value];
+  if (mediumSelect.value) parts.push(mediumSelect.value);
+  if (paperSelect.value) parts.push(`${paperSelect.value} paper`);
+  return parts.join(", ");
+}
+
+/**
+ * When the artist, medium or paper differ from the last instruction's, explain
+ * that an edit only paints the new strokes that way.
+ */
+function updateChangeNote() {
+  const last = history.at(-1);
+  const changed: string[] = [];
+  // Records from old stroke files may not know their settings: compare only what is known.
+  if (last?.style !== undefined && last.style !== styleSelect.value) {
+    changed.push(`the artist ${findStyle(styleSelect.value)?.name ?? styleSelect.value}`);
+  }
+  if (last?.medium !== undefined && last.medium !== mediumSelect.value) {
+    changed.push(mediumSelect.value ? `${mediumSelect.value} paint` : "the artist's own medium");
+  }
+  if (last?.paper !== undefined && last.paper !== paperSelect.value) {
+    changed.push(paperSelect.value ? `${paperSelect.value} paper` : "the artist's own paper");
+  }
+  changeNote.hidden = busy || changed.length === 0;
+  changeNote.textContent =
+    `Edit paints only the new strokes with ${changed.join(" and ")}. What is already painted stays as it is ` +
+    "unless you ask to repaint it. To redo the whole picture this way, use Repaint in this style.";
 }
 
 function renderMessages() {
@@ -368,17 +416,26 @@ function showPasswordForm() {
 }
 
 // ---- the step loop ----
-async function paintInstruction(instruction: string) {
-  if (busy) return;
-  busy = true;
-  abort = new AbortController();
-  const signal = abort.signal;
-  updateButtons();
+interface RunResult {
+  total: number;
+  usageIn: number;
+  usageOut: number;
+  steps: number;
+  error: string | null;
+  stopped: boolean;
+}
 
-  pushUndo();
+/**
+ * Paint one instruction onto the current canvas with the artist, medium and
+ * paper chosen now: appends its record to the history and runs its steps.
+ * `label` prefixes the status line. The caller handles busy, undo and status.
+ */
+async function runInstruction(instruction: string, signal: AbortSignal, label = ""): Promise<RunResult> {
   const previousInstructions = history.map((r) => r.instruction).filter(Boolean);
   const style = styleSelect.value;
-  const record: InstructionRecord = { instruction, style, steps: [] };
+  const medium = mediumSelect.value;
+  const paper = paperSelect.value;
+  const record: InstructionRecord = { instruction, style, medium, paper, steps: [] };
   history.push(record);
   renderMessages();
 
@@ -395,7 +452,7 @@ async function paintInstruction(instruction: string) {
 
   try {
     for (let step = 1; step <= maxSteps; step++) {
-      setStatus(`Painting… step ${step}/${maxSteps} · ${total} strokes`);
+      setStatus(`${label}Painting… step ${step}/${maxSteps} · ${total} strokes`);
       const image = canvasToBase64Png(canvas, config.gridOverlay);
       if (transcriptBytes + image.length > MAX_TRANSCRIPT_BYTES) {
         // Too big to send again: continue in a fresh conversation.
@@ -410,8 +467,8 @@ async function paintInstruction(instruction: string) {
         totalStrokesSoFar: total,
         transcript,
         style,
-        medium: mediumSelect.value || undefined,
-        paper: paperSelect.value || undefined,
+        medium: medium || undefined,
+        paper: paper || undefined,
       };
 
       // Strokes are drawn while Claude is still writing the next ones.
@@ -428,7 +485,7 @@ async function paintInstruction(instruction: string) {
       record.steps.push(stepStrokes);
       const drawing = animateStrokes(queue, signal, (n, stroke) => {
         stepStrokes.push(stroke);
-        setStatus(`Painting… step ${step}/${maxSteps} · ${total + n} strokes`);
+        setStatus(`${label}Painting… step ${step}/${maxSteps} · ${total + n} strokes`);
       });
       const [drawn, answered] = await Promise.allSettled([drawing, response]);
       total += stepStrokes.length;
@@ -455,55 +512,134 @@ async function paintInstruction(instruction: string) {
   } catch (err) {
     if ((err as Error).name === "AbortError" || signal.aborted) stopped = true;
     else error = (err as Error).message;
-  } finally {
-    busy = false;
-    abort = null;
   }
+  // Nothing was painted: drop the instruction again.
+  if (total === 0 && (error || stopped)) history.pop();
+  return { total, usageIn, usageOut, steps: record.steps.length, error, stopped };
+}
 
-  if (total === 0 && (error || stopped)) {
-    // Nothing was painted: drop the instruction and its undo entry.
-    history.pop();
-    undoStack.pop();
-    if (error) input.value = instruction; // let the user retry easily
+function tokensText(r: { usageIn: number; usageOut: number }) {
+  return r.usageIn || r.usageOut ? ` · tokens in ${r.usageIn} / out ${r.usageOut}` : "";
+}
+
+/**
+ * Paint an instruction: as an edit of the current picture, or with `fresh`
+ * as a new picture on a blank canvas (one undo entry brings the old one back).
+ */
+async function paintInstruction(instruction: string, fresh = false) {
+  if (busy) return;
+  busy = true;
+  abort = new AbortController();
+  const signal = abort.signal;
+  pushUndo();
+  if (fresh) {
+    history = [];
+    clearCanvas();
+  }
+  updateButtons();
+
+  const r = await runInstruction(instruction, signal);
+  busy = false;
+  abort = null;
+
+  if (r.total === 0 && (r.error || r.stopped)) {
+    // Nothing was painted: back to the picture as it was (also undoes the clear).
+    restoreUndo(undoStack.pop()!);
+    if (r.error) input.value = instruction; // let the user retry easily
   }
   renderMessages();
   updateButtons();
 
-  const tokens = usageIn || usageOut ? ` · tokens in ${usageIn} / out ${usageOut}` : "";
-  const steps = record.steps.length;
-  if (error) setStatus(total > 0 ? `${error} (kept ${total} strokes)` : error, true);
-  else if (stopped) setStatus(`Stopped · ${total} strokes${tokens}`);
-  else setStatus(`Done · ${steps} step${steps === 1 ? "" : "s"} · ${total} strokes${tokens}`);
-  if (!error) input.focus();
+  if (r.error) setStatus(r.total > 0 ? `${r.error} (kept ${r.total} strokes)` : r.error, true);
+  else if (r.stopped) setStatus(`Stopped · ${r.total} strokes${tokensText(r)}`);
+  else setStatus(`Done · ${r.steps} step${r.steps === 1 ? "" : "s"} · ${r.total} strokes${tokensText(r)}`);
+  if (!r.error) input.focus();
+}
+
+function restoreUndo(entry: (typeof undoStack)[number]) {
+  ctx.putImageData(entry.image, 0, 0);
+  renderer.dry();
+  history = entry.history;
+  background = entry.background;
 }
 
 // ---- buttons ----
-composer.addEventListener("submit", (e) => {
-  e.preventDefault();
+/** Send the typed instruction: as an edit, or with `fresh` as a new picture. */
+function submitInstruction(fresh: boolean) {
   const text = input.value.trim();
   if (!text || busy) return;
   input.value = "";
-  void paintInstruction(text);
+  void paintInstruction(text, fresh);
+}
+composer.addEventListener("submit", (e) => {
+  e.preventDefault();
+  submitInstruction(false);
 });
+buttons.newPicture.addEventListener("click", () => submitInstruction(true));
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    composer.requestSubmit();
+    // Ctrl+Enter starts a new picture (on an empty canvas it is the same as Enter).
+    submitInstruction(e.ctrlKey || e.metaKey);
   }
 });
 
 buttons.stop.addEventListener("click", () => abort?.abort());
 
 buttons.undo.addEventListener("click", () => {
+  if (busy) return;
   const entry = undoStack.pop();
-  if (!entry || busy) return;
-  ctx.putImageData(entry.image, 0, 0);
-  renderer.dry();
-  history = entry.history;
-  background = entry.background;
+  if (!entry) return;
+  restoreUndo(entry);
   renderMessages();
   updateButtons();
   setStatus("Undone");
+});
+
+buttons.repaint.addEventListener("click", async () => {
+  const instructions = history.map((r) => r.instruction).filter(Boolean);
+  if (busy || instructions.length === 0) return;
+  const skipped = history.length - instructions.length;
+  const n = instructions.length;
+  const ok = confirm(
+    `Repaint ${n} instruction${n === 1 ? "" : "s"} on a blank canvas as ${describeSettings()}?\n\n` +
+      "The painter paints them anew, so the picture will come out different" +
+      (skipped ? ` and ${skipped} loaded stroke set${skipped === 1 ? "" : "s"} without an instruction will be left out` : "") +
+      ". Undo brings the current picture back.",
+  );
+  if (!ok) return;
+  busy = true;
+  abort = new AbortController();
+  const signal = abort.signal;
+  pushUndo();
+  history = [];
+  clearCanvas();
+  updateButtons();
+
+  const sum: RunResult = { total: 0, usageIn: 0, usageOut: 0, steps: 0, error: null, stopped: false };
+  let finished = 0;
+  for (const [i, instruction] of instructions.entries()) {
+    const r = await runInstruction(instruction, signal, `Repainting ${i + 1}/${n} · `);
+    sum.total += r.total;
+    sum.usageIn += r.usageIn;
+    sum.usageOut += r.usageOut;
+    if (r.error || r.stopped) {
+      sum.error = r.error;
+      sum.stopped = r.stopped;
+      break;
+    }
+    finished++;
+  }
+  busy = false;
+  abort = null;
+  if (sum.total === 0) restoreUndo(undoStack.pop()!); // nothing painted: keep the old picture
+  renderMessages();
+  updateButtons();
+
+  const progress = `${finished}/${n} instructions · ${sum.total} strokes${tokensText(sum)}`;
+  if (sum.error) setStatus(`${sum.error} (repainted ${progress})`, true);
+  else if (sum.stopped) setStatus(`Repaint stopped · ${progress}${sum.total ? " (Undo brings the old picture back)" : ""}`);
+  else setStatus(`Repainted · ${progress} (Undo brings the old picture back)`);
 });
 
 buttons.clear.addEventListener("click", () => {
@@ -557,7 +693,7 @@ loadFile.addEventListener("change", async () => {
   let total = 0;
   let dropped = 0;
   for (const item of parsed.instructions) {
-    const rec: InstructionRecord = { instruction: item.instruction, style: item.style, steps: [] };
+    const rec: InstructionRecord = { instruction: item.instruction, style: item.style, medium: item.medium, paper: item.paper, steps: [] };
     history.push(rec);
     renderMessages();
     setStatus(`Replaying ${file.name}…`);
@@ -646,6 +782,7 @@ function showStyleHint() {
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
   showStyleHint();
+  updateChangeNote();
 });
 
 // ---- medium and paper (override the style's defaults) ----
@@ -666,8 +803,14 @@ const savedMedium = localStorage.getItem(MEDIUM_KEY);
 if (isMedium(savedMedium)) mediumSelect.value = savedMedium;
 const savedPaper = localStorage.getItem(PAPER_KEY);
 if (isPaper(savedPaper)) paperSelect.value = savedPaper;
-mediumSelect.addEventListener("change", () => localStorage.setItem(MEDIUM_KEY, mediumSelect.value));
-paperSelect.addEventListener("change", () => localStorage.setItem(PAPER_KEY, paperSelect.value));
+mediumSelect.addEventListener("change", () => {
+  localStorage.setItem(MEDIUM_KEY, mediumSelect.value);
+  updateChangeNote();
+});
+paperSelect.addEventListener("change", () => {
+  localStorage.setItem(PAPER_KEY, paperSelect.value);
+  updateChangeNote();
+});
 
 // ---- startup ----
 async function init() {

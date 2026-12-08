@@ -117,12 +117,15 @@ No `segments` means a single stamp (dot, filled circle, filled square, leaf). A 
 ## Using the app
 
 - Type an instruction and press Enter (Shift+Enter for a new line). The status line shows progress, e.g. "Painting… step 2/3 · 47 strokes".
+- **New picture or edit.** On an empty canvas the button is **Paint**. Once there is a picture it becomes **Edit**: the instruction changes the current picture ("add a boat", "make it night"). **New picture** (Ctrl+Enter) clears the canvas and the instruction list and paints the instruction on a blank canvas; Undo brings the old picture back.
+- **Changing the artist, medium or paper during an edit** is allowed: only the new strokes use them, and what is already painted stays as it is unless the instruction asks to repaint it. A note above the input says so when the choice differs from the last instruction's.
+- **Repaint in this style** paints all instructions again, in order, on a blank canvas with the artist, medium and paper chosen now. Claude paints them anew (it costs a request per step), so the picture comes out different; Undo brings the old one back. Loaded strokes without an instruction are left out.
 - **Stop** cancels the current request and the remaining steps; strokes already painted stay (Undo removes them).
 - **Undo** reverts the whole last instruction, all its steps. **Clear** wipes the canvas and the instruction history (it can be undone too).
 - **Export PNG** downloads the painting. **Save strokes** downloads the full stroke log as JSON. **Load strokes** replays such a log, or a plain array of strokes.
 - **Artist** picks a style persona (artist) for the next instructions (see below). The choice is remembered in the browser, and each instruction in the list shows the style it was painted with.
 - **Draw speed** sets how strokes appear (remembered in the browser). *Instant* paints everything at once; *Fast* (default) shows strokes one by one with the `ANIMATION_MS_PER_STROKE` delay; *Normal*, *Slow* and *Very slow* draw each stroke gradually along its path, like a moving brush, and pause between strokes; *Step by step* draws one stroke each time you press **Next** (or the N key). You can change the speed while painting; it applies at once. The next Claude step starts only after the current step's strokes are drawn.
-- **Replay** repaints the whole picture from the empty canvas at the chosen draw speed, to show how it was painted. **Stop** ends the replay and puts the finished picture back. Loading strokes also uses the draw speed; Stop there skips the rest of the animation.
+- **Replay** redraws the same strokes from the empty canvas at the chosen draw speed, to show how it was painted (no request to Claude). **Stop** ends the replay and puts the finished picture back. Loading strokes also uses the draw speed; Stop there skips the rest of the animation.
 - `/test.html` is a brush test page: paste stroke JSON and press Render. It works without the API and is meant for tuning the brush engine.
 
 ## Artists (style personas)
