@@ -5,7 +5,7 @@ export const DEFAULT_CONFIG: PublicConfig = {
   canvasHeight: 1024,
   backgroundColor: "#ffffff",
   maxStrokesPerStep: 150,
-  maxStepsPerInstruction: 3,
+  maxStepsPerInstruction: 5,
   gridOverlay: true,
   animationMsPerStroke: 25,
   model: "",

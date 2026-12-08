@@ -38,11 +38,15 @@ const EnvSchema = z.object({
     .transform((v) => v || "#ffffff")
     .pipe(z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be #rrggbb")),
   MAX_STROKES_PER_STEP: int(150, 1, 2000),
-  MAX_STEPS_PER_INSTRUCTION: int(3, 1, 20),
+  MAX_STEPS_PER_INSTRUCTION: int(5, 1, 20),
+  /** Steps before Claude's `done: true` counts (capped at MAX_STEPS_PER_INSTRUCTION). */
+  MIN_STEPS_PER_INSTRUCTION: int(3, 1, 20),
   MAX_OUTPUT_TOKENS: int(16000, 256, 128000),
   GRID_OVERLAY: bool.default(true),
   THINKING_BUDGET: int(0, 0, 128000),
   PLAN_FIELD: bool.default(true),
+  /** Experimental: give each step a phase (sketch, big picture, details, detail fixes). */
+  STEP_PHASES: bool.default(false),
   ANIMATION_MS_PER_STROKE: int(25, 0, 5000),
   DEFAULT_STYLE: z
     .string()
