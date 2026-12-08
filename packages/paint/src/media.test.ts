@@ -433,3 +433,38 @@ describe("big strokes", () => {
     expect(partial).toBeLessThanOrEqual(2);
   });
 });
+
+describe("renderer caches", () => {
+  it("shares one round tip mask across angles", () => {
+    const r = createBrushRenderer(factory);
+    const tip = { shape: "round", aspect: 1, hardness: 0.5 } as const;
+    expect(r.getTip({ ...tip, angle: 30 }, 20)).toBe(r.getTip({ ...tip, angle: 0 }, 20));
+  });
+
+  it("keeps the animation cache across dry() while nothing is wet", () => {
+    let made = 0;
+    const counting = ((w: number, h: number) => {
+      made++;
+      return createCanvas(w, h);
+    }) as unknown as CanvasFactory;
+    const r = createBrushRenderer(counting);
+    const raw = { ...curve, medium: "oil" };
+    const s = sanitizeStrokes([raw], { canvasWidth: 200, canvasHeight: 200 }).strokes[0];
+    const c = createCanvas(200, 200);
+    const ctx = c.getContext("2d");
+    fillBackground(ctx as never, "#ffffff");
+    r.renderStroke(ctx as never, s, 0.3);
+    r.dry();
+    const before = made;
+    r.renderStroke(ctx as never, s, 0.6);
+    r.dry();
+    r.renderStroke(ctx as never, s, 0.9);
+    // No layer is painted again for the later frames.
+    expect(made).toBe(before);
+    // The cached final frame matches a fresh render.
+    fillBackground(ctx as never, "#ffffff");
+    r.renderStroke(ctx as never, s, 1);
+    const fresh = renderPixels(raw);
+    expect(Buffer.compare(Buffer.from(ctx.getImageData(0, 0, 200, 200).data), Buffer.from(fresh))).toBe(0);
+  });
+});

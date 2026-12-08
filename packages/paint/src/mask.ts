@@ -18,6 +18,26 @@ export interface StampRect {
   h: number;
 }
 
+/**
+ * Rectangles (canvas px) of the first n stamps, each the tip mask scaled from
+ * its reference brush width `tip.size` to the stamp's width.
+ */
+export function stampRects(
+  stamps: readonly { x: number; y: number; width: number }[],
+  n: number,
+  tip: { canvas: CanvasLike; size: number },
+): StampRect[] {
+  const rects: StampRect[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = stamps[i];
+    const k = s.width / tip.size;
+    const w = tip.canvas.width * k;
+    const h = tip.canvas.height * k;
+    rects[i] = { x: s.x - w / 2, y: s.y - h / 2, w, h };
+  }
+  return rects;
+}
+
 /** Smaller tip dimension (px) of the thinnest end of the stroke. */
 function minTipSize(s: Pick<SanitizedStroke, "width" | "widthEnd" | "shape" | "aspect">): number {
   const a = s.shape === "flat" || s.shape === "ellipse" ? s.aspect : 1;

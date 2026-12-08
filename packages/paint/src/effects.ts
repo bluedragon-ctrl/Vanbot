@@ -1,10 +1,11 @@
 import type { CanvasFactory, CanvasLike, Context2DLike, ImageDataLike } from "./canvas-types.js";
 import { MEDIUM_PARAMS, type MediumParams } from "./media.js";
 import { fbm1D, hashString, mulberry32, noiseTile, valueNoise1D } from "./noise.js";
-import { renderCoverage } from "./mask.js";
+import { renderCoverage, stampRects } from "./mask.js";
 import { fineToothTile, PAPER_PARAMS, paperTile } from "./paper.js";
 import { sampleStamps, stampSpacing } from "./sampling.js";
 import type { SanitizedStroke } from "./schema.js";
+import { clamp01, parseHex, smoothstep } from "./util.js";
 
 /**
  * Paint effects for every medium except "digital" (see media.ts).
@@ -59,12 +60,6 @@ export const DRY_LEVELS = 32;
 const LEVEL_ALPHA = [0, 0.45, 1, 1, 1, 1, 0.45, 0];
 const LEVEL_COLS = LEVEL_ALPHA.length;
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smoothstep = (t: number) => {
-  const c = clamp01(t);
-  return c * c * (3 - 2 * c);
-};
-
 /** The seed of a stroke's texture pattern: a hash of its own data. */
 export function strokeSeed(s: SanitizedStroke): number {
   const segs = s.segments.map((g) => [g.c1, g.c2, g.end].map((p) => (p ? `${p[0]},${p[1]}` : "")).join(" ")).join(";");
@@ -95,6 +90,12 @@ export interface EffectStamp {
 /** Texture strength multiplier: 1 at texture 0.5. */
 export const textureScale = (texture: number) => 2 * clamp01(texture);
 
+/** Visible area of the canvas; ends of a stroke outside it get no touch-down or lift-off. */
+export interface CanvasBounds {
+  width: number;
+  height: number;
+}
+
 /**
  * Stamps of a stroke with all shape effects applied (pressure, blob, wobble,
  * paint amount). Every value depends only on the stamp's position along the
@@ -102,12 +103,6 @@ export const textureScale = (texture: number) => 2 * clamp01(texture);
  * the start cap and the last one's ahead over the end cap; a sharp turn gets a
  * longer strip so the outside of the corner is covered.
  */
-/** Visible area of the canvas; ends of a stroke outside it get no touch-down or lift-off. */
-export interface CanvasBounds {
-  width: number;
-  height: number;
-}
-
 export function effectStamps(
   stroke: SanitizedStroke,
   P: MediumParams = MEDIUM_PARAMS[stroke.medium],
@@ -448,11 +443,6 @@ export interface TexturedRenderDeps {
   reveal?: (stroke: SanitizedStroke, W: number, H: number, create: boolean) => RevealCache | undefined;
 }
 
-function parseHex(color: string): [number, number, number] {
-  const n = parseInt(color.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
 /**
  * Box-blurred copy of a mask (channel 0 of RGBA data, w×h), radius ~r px,
  * computed on a grid downsampled by `step` (clamp-to-edge). Sample it with
@@ -572,19 +562,6 @@ interface PaintedLayer {
   pad: number;
   /** Wetness this stroke leaves on the paper (bw×bh), or null. */
   wet: Uint8Array | null;
-}
-
-/** Stamp rectangles (canvas px) of the first n stamps, for a tip mask of `tip.size` px brush width. */
-function stampRects(all: EffectStamp[], n: number, tip: { canvas: CanvasLike; size: number }) {
-  const rects: { x: number; y: number; w: number; h: number }[] = new Array(n);
-  for (let i = 0; i < n; i++) {
-    const s = all[i];
-    const k = s.width / tip.size;
-    const w = tip.canvas.width * k;
-    const h = tip.canvas.height * k;
-    rects[i] = { x: s.x - w / 2, y: s.y - h / 2, w, h };
-  }
-  return rects;
 }
 
 function compositeLayer(ctx: Context2DLike, stroke: SanitizedStroke, P: MediumParams, layer: CanvasLike, b: { bx: number; by: number; bw: number; bh: number }) {
@@ -829,8 +806,7 @@ function paintLayer(
   const wetEdge = P.wetEdge;
   const tooth = paper && !wet ? paperP.tooth * Math.min(1, ts) : 0;
   // Pigment granulates in deep washes; pale tints stay smooth.
-  const [lr, lg, lb] = parseHex(stroke.color);
-  const depth = 1 - (0.299 * lr + 0.587 * lg + 0.114 * lb) / 255;
+  const depth = 1 - (0.299 * r1 + 0.587 * g1 + 0.114 * b1) / 255;
   const gran = P.granulation * ts * paperP.granulation * (0.25 + 0.75 * smoothstep(depth / 0.6));
   const edgeDk = P.edgeDarken * ts;
   // Pigment collects within ~this many px of the edge.
@@ -970,6 +946,8 @@ function paintLayer(
       // Watercolor pigment density (1 = as mixed): more at the drying edge
       // and in the paper valleys, less on the peaks. Density ρ works like ρ
       // layers of the glaze: alpha 1 − (1 − a)^ρ, colour c·(c/255)^(ρ−1).
+      // (Grain can push a below 0 on thin, gritty paint; the density table needs 0..1.)
+      if (a < 0) a = 0;
       let rho = 1;
       // (No dried rim where the paint bleeds into a wet wash.)
       if (blurred) rho += edgeDk * 3 * (1 - wv) * clamp01(c0 - sampleGrid(blurred, mx, my));

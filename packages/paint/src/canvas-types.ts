@@ -2,8 +2,8 @@
  * Minimal structural types for the 2D canvas API used by the brush engine.
  * They are satisfied by the browser's CanvasRenderingContext2D /
  * HTMLCanvasElement / OffscreenCanvas as well as by server-side canvas
- * libraries such as @napi-rs/canvas and skia-canvas. `shared` must not use
- * DOM globals, so everything comes in through these interfaces.
+ * libraries such as @napi-rs/canvas and skia-canvas. This package must not
+ * use DOM globals, so everything comes in through these interfaces.
  */
 
 export interface ImageDataLike {

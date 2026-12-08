@@ -1,9 +1,10 @@
 import type { CanvasFactory, CanvasLike, Context2DLike } from "./canvas-types.js";
 import { renderTexturedStroke, effectStamps, renderBristleTexture, type EffectStamp, type CanvasBounds, type RevealCache, type WetMap } from "./effects.js";
 import type { MediumParams } from "./media.js";
-import { maskScale, renderCoverage } from "./mask.js";
+import { maskScale, renderCoverage, stampRects } from "./mask.js";
 import { computeStamps } from "./sampling.js";
 import type { BrushShape, SanitizedStroke } from "./schema.js";
+import { clamp01, lru, parseHex, smoothstep } from "./util.js";
 
 /**
  * Stamping brush engine.
@@ -33,9 +34,6 @@ export interface BrushTip {
 }
 
 type TipParams = Pick<SanitizedStroke, "shape" | "aspect" | "angle" | "hardness">;
-
-const smoothstep = (t: number) => t * t * (3 - 2 * t);
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
  * Coverage (0..1) of a brush tip at local tip coordinates (x, y), in px,
@@ -109,11 +107,6 @@ export function renderTip(factory: CanvasFactory, params: TipParams, size: numbe
   return { canvas, size };
 }
 
-function parseHex(color: string): [number, number, number] {
-  const n = parseInt(color.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
 export interface BrushRenderer {
   /**
    * Render one stroke onto `ctx` (useful for stroke-by-stroke animation).
@@ -135,25 +128,9 @@ export interface BrushRenderer {
   getTip(stroke: TipParams, size: number): BrushTip;
 }
 
-/** A tiny LRU map. */
-function lru<V>(size: number) {
-  const m = new Map<string, V>();
-  return (key: string, make: () => V): V => {
-    let v = m.get(key);
-    if (v !== undefined) {
-      m.delete(key);
-    } else {
-      v = make();
-      if (m.size >= size) m.delete(m.keys().next().value!);
-    }
-    m.set(key, v);
-    return v;
-  };
-}
-
 /** Create a brush renderer with its own tip cache. */
 export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): BrushRenderer {
-  const tipCache = new Map<string, BrushTip>();
+  const tipCache = lru<BrushTip>(cacheSize);
   // Per-stroke caches for textured media: animation re-renders the same
   // stroke every frame with a growing `progress`.
   const bristleCache = lru<CanvasLike>(16);
@@ -167,9 +144,14 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
 
   // Wetness of the current step, sized to the canvas being painted.
   let wet: WetMap | null = null;
+  // Wet map version right after the last dry(); unchanged = the paper is still dry.
+  let driedAt = 0;
   const wetFor = (ctx: Context2DLike): WetMap => {
     const { width, height } = ctx.canvas;
-    if (!wet || wet.width !== width || wet.height !== height) wet = { width, height, data: new Uint8Array(width * height) };
+    if (!wet || wet.width !== width || wet.height !== height) {
+      wet = { width, height, data: new Uint8Array(width * height), version: 0 };
+      driedAt = 0; // a new map is dry
+    }
     return wet;
   };
 
@@ -185,16 +167,10 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
   };
 
   const getTip = (p: TipParams, size: number): BrushTip => {
-    const key = `${p.shape}|${p.aspect.toFixed(3)}|${p.angle.toFixed(1)}|${p.hardness.toFixed(3)}|${size}`;
-    let tip = tipCache.get(key);
-    if (tip) {
-      tipCache.delete(key); // refresh LRU position
-    } else {
-      tip = renderTip(factory, p, size);
-      if (tipCache.size >= cacheSize) tipCache.delete(tipCache.keys().next().value!);
-    }
-    tipCache.set(key, tip);
-    return tip;
+    // A round tip is the same at every angle: one mask serves them all.
+    const angle = p.shape === "round" ? 0 : p.angle;
+    const key = `${p.shape}|${p.aspect.toFixed(3)}|${angle.toFixed(1)}|${p.hardness.toFixed(3)}|${size}`;
+    return tipCache(key, () => renderTip(factory, { ...p, angle }, size));
   };
 
   const renderStroke = (ctx: Context2DLike, stroke: SanitizedStroke, progress = 1) => {
@@ -219,18 +195,13 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    const rects = stamps.map((s) => {
-      const k = s.width / tip.size;
-      const w = tip.canvas.width * k;
-      const h = tip.canvas.height * k;
-      const x = s.x - w / 2;
-      const y = s.y - h / 2;
-      if (x < x0) x0 = x;
-      if (y < y0) y0 = y;
-      if (x + w > x1) x1 = x + w;
-      if (y + h > y1) y1 = y + h;
-      return { x, y, w, h };
-    });
+    const rects = stampRects(stamps, stamps.length, tip);
+    for (const r of rects) {
+      if (r.x < x0) x0 = r.x;
+      if (r.y < y0) y0 = r.y;
+      if (r.x + r.w > x1) x1 = r.x + r.w;
+      if (r.y + r.h > y1) y1 = r.y + r.h;
+    }
     const bx = Math.max(0, Math.floor(x0));
     const by = Math.max(0, Math.floor(y0));
     const bw = Math.min(W, Math.ceil(x1)) - bx;
@@ -268,10 +239,12 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
       for (const s of strokes) renderStroke(ctx, s);
     },
     dry() {
-      if (wet) {
-        wet.data.fill(0);
-        wet.version = (wet.version ?? 0) + 1;
-      }
+      // Nothing was painted wet since the last dry: keep the animation cache
+      // (it is still valid), so frame-by-frame `renderStroke` + `dry` stays cheap.
+      if (!wet || (wet.version ?? 0) === driedAt) return;
+      wet.data.fill(0);
+      wet.version = (wet.version ?? 0) + 1;
+      driedAt = wet.version;
       revealSlot = null;
     },
     getTip,
@@ -288,7 +261,11 @@ function rendererFor(factory: CanvasFactory): BrushRenderer {
   return r;
 }
 
-/** Render one stroke (on dry paper: no wet-in-wet across calls). Tips are cached per canvas factory. */
+/**
+ * Render one stroke (on dry paper: no wet-in-wet across calls). Tips are
+ * cached per canvas factory, and so is the animation of the latest stroke:
+ * frames with a growing `progress` (canvas restored in between) are cheap.
+ */
 export function renderStroke(
   ctx: Context2DLike,
   stroke: SanitizedStroke,
