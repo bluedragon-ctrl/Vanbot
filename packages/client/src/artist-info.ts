@@ -23,15 +23,14 @@ export function showArtistInfo(
   const facts = el("dl", "artist-facts");
   fact(facts, "Own medium", ownMedium);
   fact(facts, "Painting now", `${m.medium}${m.texture !== undefined ? ` (texture ${m.texture})` : ""} on ${paper} paper${m.own ? "" : " (medium chosen by you)"}`);
-  fact(facts, "Figures", style.figures);
+  fact(facts, "Figures", style.figures ?? "no specific guidance");
   body.append(facts);
 
+  // Only what the painter is told for this artist and medium.
   section(body, "Vision", style.vision.trim() || "No particular style: a balanced, well-composed picture.");
-  if (style.own?.notes) {
-    section(body, `In ${style.defaultMedium}`, style.own.notes, m.own ? undefined : `Not used now: you chose ${m.medium}.`);
-  }
+  if (m.own && style.own?.notes) section(body, `In ${m.medium}`, style.own.notes);
   details(body, `Medium guide: ${m.medium}`, MEDIUM_GUIDES[m.medium].guidance);
-  details(body, `People and animals: ${style.figures}`, FIGURE_GUIDANCE[style.figures]);
+  if (style.figures) details(body, `People and animals: ${style.figures}`, FIGURE_GUIDANCE[style.figures]);
 
   dialog.showModal();
 }
@@ -47,10 +46,8 @@ function fact(dl: HTMLElement, term: string, value: string) {
   dl.append(el("dt", undefined, term), el("dd", undefined, value));
 }
 
-function section(parent: HTMLElement, title: string, text: string, note?: string) {
-  parent.append(el("h3", undefined, title));
-  if (note) parent.append(el("p", "hint", note));
-  parent.append(renderGuidance(text));
+function section(parent: HTMLElement, title: string, text: string) {
+  parent.append(el("h3", undefined, title), renderGuidance(text));
 }
 
 function details(parent: HTMLElement, title: string, text: string) {
