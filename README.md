@@ -117,24 +117,24 @@ No `segments` means a single stamp (dot, filled circle, filled square, leaf). A 
 ## Using the app
 
 - Type an instruction and press Enter (Shift+Enter for a new line). The status line shows progress, e.g. "Painting… step 2/3 · 47 strokes".
-- **New picture or edit.** On an empty canvas the button is **Paint**. Once there is a picture it becomes **Edit**: the instruction changes the current picture ("add a boat", "make it night"). **New picture** (Ctrl+Enter) clears the canvas and the instruction list and paints the instruction on a blank canvas; Undo brings the old picture back.
-- **Changing the artist, medium or paper during an edit** is allowed: only the new strokes use them, and what is already painted stays as it is unless the instruction asks to repaint it. A note above the input says so when the choice differs from the last instruction's.
-- **Repaint in this style** paints all instructions again, in order, on a blank canvas with the artist, medium and paper chosen now. Claude paints them anew (it costs a request per step), so the picture comes out different; Undo brings the old one back. Loaded strokes without an instruction are left out.
+- **New picture, then edits.** An empty canvas is a new picture: choose the **Artist**, **Medium** and **Paper**, then press **Paint**. Once something is painted, these three are fixed for the picture and shown as one line (e.g. "Impressionist · oil · rough paper"), and the button becomes **Edit**: each instruction changes the current picture ("add a boat", "make it night"). Every request of a picture is painted with the same settings, so the prompt never has to deal with parts in another style or medium.
+- **New picture** (top of the panel) clears the canvas and the instruction list and opens the settings again (the last ones stay selected). Undo brings the old picture back with its settings.
+- **Repaint last** appears right after New picture: it paints the previous picture's instructions again, in order, with the settings chosen for the new one. Claude paints them anew (it costs a request per step), so the picture comes out different. This is how to change the artist, medium or paper of a picture. Loaded strokes without an instruction are left out.
 - **Stop** cancels the current request and the remaining steps; strokes already painted stay (Undo removes them).
-- **Undo** reverts the whole last instruction, all its steps. **Clear** wipes the canvas and the instruction history (it can be undone too).
+- **Undo** reverts the whole last instruction, all its steps, or the last New picture.
 - **Export PNG** downloads the painting. **Save strokes** downloads the full stroke log as JSON. **Load strokes** replays such a log, or a plain array of strokes.
-- **Artist** picks a style persona (artist) for the next instructions (see below). The choice is remembered in the browser, and each instruction in the list shows the style it was painted with.
+- **Artist** picks a style persona (artist) for a new picture (see below). The choice is remembered in the browser.
 - **Draw speed** sets how strokes appear (remembered in the browser). *Instant* paints everything at once; *Fast* (default) shows strokes one by one with the `ANIMATION_MS_PER_STROKE` delay; *Normal*, *Slow* and *Very slow* draw each stroke gradually along its path, like a moving brush, and pause between strokes; *Step by step* draws one stroke each time you press **Next** (or the N key). You can change the speed while painting; it applies at once. The next Claude step starts only after the current step's strokes are drawn.
 - **Replay** redraws the same strokes from the empty canvas at the chosen draw speed, to show how it was painted (no request to Claude). **Stop** ends the replay and puts the finished picture back. Loading strokes also uses the draw speed; Stop there skips the rest of the animation.
 - `/test.html` is a brush test page: paste stroke JSON and press Render. It works without the API and is meant for tuning the brush engine.
 
 ## Artists (style personas)
 
-An artist (style persona) is how a painter sees: composition, palette, light, level of detail, use of empty space, character of the marks, and how it draws people and animals. Pick one in the Artist menu before an instruction; you can switch artists between instructions.
+An artist (style persona) is how a painter sees: composition, palette, light, level of detail, use of empty space, character of the marks, and how it draws people and animals. Pick one in the Artist menu when you start a picture; it stays for all the picture's instructions.
 
 **Artist and medium are separate.** The artist says *what the picture looks like*; the medium says *how the marks are made* (stroke widths, opacity, layering order, fixing and erasing, its natural palette). The artist's text never names a medium. The prompt joins the two: an `# Artist` block (the artist's vision and figure approach), a `# Medium` block (the guide for the medium in use, from `packages/shared/src/media-guides.ts`) and a short rule for combining them. The artist wins on composition, palette and mood; the medium wins on technique, so a Dramatic draughtsman in watercolor paints bold chiaroscuro with glazes, and a colourful Impressionist in pencil uses coloured pencils.
 
-The **Medium** and **Paper** menus below Artist override the artist's defaults for new instructions ("Artist (…)" = the artist's own). A chosen medium replaces the artist's medium and any call-level medium the model sets; the model may still give single strokes another medium for contrast. A chosen paper replaces `PAPER_TEXTURE` and the default paper. Both choices are remembered in the browser.
+The **Medium** and **Paper** menus below Artist override the artist's defaults for a new picture ("Artist (…)" = the artist's own). A chosen medium replaces the artist's medium and any call-level medium the model sets; the model may still give single strokes another medium for contrast. A chosen paper replaces `PAPER_TEXTURE` and the default paper. Both choices are remembered in the browser.
 
 | Artist (id) | Own medium | Character |
 |---|---|---|
@@ -217,15 +217,15 @@ Choices made where the spec left room, and why.
 - Prompt caching: one `cache_control` breakpoint on the system prompt (tools render before it, so both are cached), one on the style block, and one on the last block of the conversation, so the next step of the same instruction reads the earlier steps from the cache.
 - Across instructions Claude gets only the canvas and the earlier instructions as text; the conversation starts fresh with every instruction. Strokes loaded from a file without an instruction name are not listed as previous instructions.
 - No sampling parameters (`temperature` etc.) are sent; current models reject non-default values.
-- Style personas are a second system block after the base prompt, with its own `cache_control` breakpoint. The base prompt stays cached when you switch styles; each style gets its own cache entry. Every style block includes its people-and-animals guidance. The style block says the style wins over the general tips where they conflict, and that existing parts of the painting stay as they are unless the instruction asks to restyle them. The style id is sent per request (`style` in `POST /api/paint`); unknown ids fall back to `DEFAULT_STYLE`.
+- Style personas are a second system block after the base prompt, with its own `cache_control` breakpoint. The base prompt stays cached when you switch styles; each style gets its own cache entry. Every style block includes its people-and-animals guidance. The style block says the style wins over the general tips where they conflict. The client fixes the artist, medium and paper for a whole picture, so the prompt never mentions parts in another style. The style id is sent per request (`style` in `POST /api/paint`); unknown ids fall back to `DEFAULT_STYLE`.
 - Reported `usage.input` includes cache reads and writes; the server log shows the breakdown.
 
 **App**
 - Gradual stroke drawing: `renderStroke(ctx, stroke, progress)` renders only the first `progress` fraction of a stroke's stamps. Each animation frame restores a copy of the canvas from before the stroke and renders the stroke again with a larger progress, because stamps within a stroke combine by max coverage and can't simply be added frame by frame. Stroke duration follows path length (clamped per speed). A stroke interrupted by Stop is removed, so the history only holds whole strokes.
 - The server is stateless and checks `step` against `MAX_STEPS_PER_INSTRUCTION`. The step loop runs in the client, which also keeps the step's conversation (see Claude requests).
 - Strokes are animated while Claude is still writing the next ones: the step's strokes go into a queue that the animation draws from, at the chosen draw speed. The next step starts once the response has ended and all its strokes are drawn.
-- Each instruction is one undo entry (canvas snapshot + history), up to 30 entries. Clear and Load are undoable the same way.
-- Loading a saved log replaces the painting (background + all strokes); loading a plain stroke array paints on top of the current canvas.
+- Each instruction is one undo entry (canvas snapshot + history + the picture's settings), up to 30 entries. New picture and Load are undoable the same way.
+- Loading a saved log replaces the painting (background + all strokes) and takes its artist, medium and paper from its first instruction that records them; loading a plain stroke array paints on top of the current canvas.
 - The app password is kept in `sessionStorage` and sent as `x-app-password`; it is compared in constant time. The `/api/config` endpoint is protected too, so the UI asks for the password on the first 401.
 - The client sanitizes server strokes again before rendering; the schema is shared.
 - `npm start` serves `packages/client/dist` whenever it exists, so build first.

@@ -152,19 +152,15 @@ ${which}
 
 ${MEDIUM_GUIDES[medium].guidance.trim()}`);
 
-  const keep =
-    "This applies to what you paint now. If the canvas already contains parts in another style or medium, keep them as they are unless the instruction asks you to restyle or repaint them.";
   // In its own medium the artist's text was written for it, so the rule for
   // joining the two is only needed when the person chose another medium.
-  sections.push(
-    own
-      ? keep
-      : `# Artist and medium together
+  // The artist and medium are fixed for the whole picture (the client locks
+  // them once something is painted), so nothing on the canvas is in another style.
+  if (!own) {
+    sections.push(`# Artist and medium together
 
-The artist decides what to paint and how it should look; the medium decides how the marks are made: stroke widths, opacity, hardness, layering order, and how to fix and erase. Where the artist's text gives stroke values or an order that do not suit ${medium}, keep the artist's intent and reach it with ${medium}'s technique. Keep the artist's palette as far as ${medium} allows, as its guide says.
-
-${keep}`,
-  );
+The artist decides what to paint and how it should look; the medium decides how the marks are made: stroke widths, opacity, hardness, layering order, and how to fix and erase. Where the artist's text gives stroke values or an order that do not suit ${medium}, keep the artist's intent and reach it with ${medium}'s technique. Keep the artist's palette as far as ${medium} allows, as its guide says.`);
+  }
 
   return sections.join("\n\n");
 }

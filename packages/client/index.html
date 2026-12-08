@@ -12,46 +12,53 @@
         <div class="canvas-stack"><canvas id="canvas"></canvas></div>
       </section>
       <aside class="panel">
-        <h1>VanBot</h1>
-        <p class="hint" id="modeHint">Tell the painter what to paint.</p>
+        <div class="panel-head">
+          <h1>VanBot</h1>
+          <button type="button" id="newPicture" title="Start a new picture: clears the canvas and the instructions, and you choose the artist, medium and paper again. Undo brings the old picture back." disabled>New picture</button>
+        </div>
+        <p class="hint" id="modeHint">New picture: choose the artist, medium and paper, then tell the painter what to paint.</p>
         <div id="messages" class="messages" aria-live="polite"></div>
         <form id="passwordForm" class="row" hidden>
           <input type="password" id="password" placeholder="App password" autocomplete="current-password" />
           <button type="submit">Unlock</button>
         </form>
-        <div class="style-row">
-          <label class="style-row artist-label">Artist
-            <select id="style"></select>
-          </label>
-          <button type="button" id="artistInfo" class="info-button" title="Show the artist's setup" aria-label="Show the artist's setup">?</button>
+        <!-- Once something is painted, the artist, medium and paper are fixed for the picture and shown here. -->
+        <div id="settingsSummary" class="style-row picture-settings" hidden>
+          <span class="settings-text" title="Fixed for this picture. New picture lets you choose again."></span>
+          <button type="button" class="info-button artist-info" title="Show the artist's setup" aria-label="Show the artist's setup">?</button>
         </div>
-        <p id="styleHint" class="hint style-hint"></p>
-        <div class="style-row media-row">
-          <label class="style-row" title="Paint medium for new instructions; the artist's own medium unless you pick one">Medium
-            <select id="medium"></select>
-          </label>
-          <label class="style-row" title="Paper texture under textured paint (not digital)">Paper
-            <select id="paper"></select>
-          </label>
+        <div id="settingsChoice" class="settings-choice">
+          <div class="style-row">
+            <label class="style-row artist-label">Artist
+              <select id="style"></select>
+            </label>
+            <button type="button" class="info-button artist-info" title="Show the artist's setup" aria-label="Show the artist's setup">?</button>
+          </div>
+          <p id="styleHint" class="hint style-hint"></p>
+          <div class="style-row media-row">
+            <label class="style-row" title="Paint medium for this picture; the artist's own medium unless you pick one">Medium
+              <select id="medium"></select>
+            </label>
+            <label class="style-row" title="Paper texture under textured paint (not digital)">Paper
+              <select id="paper"></select>
+            </label>
+          </div>
         </div>
         <label class="style-row">Draw speed
           <select id="speed"></select>
           <button type="button" id="next" title="Draw the next stroke (N)" hidden>Next ▶</button>
         </label>
-        <p id="changeNote" class="hint change-note" hidden></p>
         <form id="composer" class="composer">
           <textarea id="instruction" placeholder="e.g. paint a sunset over the sea" maxlength="4000"></textarea>
           <div class="composer-actions">
             <button type="submit" id="send" class="primary">Paint</button>
-            <button type="button" id="newPicture" title="Start a new picture on a blank canvas (Ctrl+Enter). Undo brings the old one back." hidden>New picture</button>
+            <button type="button" id="repaint" title="Paint the previous picture's instructions again with the artist, medium and paper chosen now. The painter paints them anew, so it comes out different." hidden>Repaint last</button>
           </div>
         </form>
         <div class="toolbar">
           <button id="stop" disabled>Stop</button>
           <button id="undo" disabled>Undo</button>
-          <button id="clear">Clear</button>
           <button id="replay" title="Redraw the same strokes from the start at the chosen draw speed">Replay</button>
-          <button id="repaint" title="Paint all instructions again on a blank canvas with the artist, medium and paper chosen now. The painter paints them anew; Undo brings the old picture back.">Repaint in this style</button>
           <button id="export">Export PNG</button>
           <button id="save">Save strokes</button>
           <button id="load">Load strokes</button>
