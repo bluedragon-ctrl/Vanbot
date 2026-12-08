@@ -48,7 +48,7 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 
 | Script | What it does |
 |---|---|
-| `npm run dev` | API server (tsx watch) and Vite dev server together; Vite proxies `/api` to the server. Open http://localhost:5173. |
+| `npm run dev` | API server (`node --watch` with the tsx loader) and Vite dev server together; Vite proxies `/api` to the server. Open http://localhost:5173. |
 | `npm run build` | Builds `paint`, then `shared`, then the client (to `packages/client/dist`), then the server (to `packages/server/dist`). |
 | `npm start` | Production: one server on `PORT` serving both the built client and the API. Run `npm run build` first. |
 | `npm test` | Unit tests (vitest) for `paint` and `shared`, including visual regression tests that compare every medium with reference PNGs in `packages/paint/src/__fixtures__/visual/`. |
