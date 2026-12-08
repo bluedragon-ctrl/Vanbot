@@ -17,6 +17,72 @@ You are painting for the person in this chat through the VanBot tools. The guide
 - When an instruction is finished, reply in one or two short sentences, and wait for the next instruction.
 - The person watches the canvas live in their browser.`;
 
+/** Artist, medium and paper ids for a new picture; undefined = the default. */
+interface Choice {
+  style?: string;
+  medium?: string;
+  paper?: string;
+}
+
+/** Form values for "use the default" (elicitation enums cannot be empty or null). */
+const OWN = "own";
+const DEFAULT_PAPER_ID = "default";
+/** The person may take a while to choose: the SDK's default request timeout is 60 s. */
+const ASK_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Asks the person for the artist, medium and paper in a form (MCP
+ * elicitation), prefilled with what Claude already passed. Declining keeps
+ * those values (defaults for the rest); "cancel" means no new picture.
+ */
+async function askForMaterials(server: Server, c: ServerConfig, given: Choice): Promise<Choice | "cancel"> {
+  try {
+    const res = await server.elicitInput(
+      {
+        mode: "form",
+        message: "New VanBot picture: choose the artist, the medium and the paper.",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            style: {
+              type: "string",
+              title: "Artist",
+              oneOf: STYLES.map((s) => ({ const: s.id, title: `${s.name}: ${s.description}` })),
+              default: findStyle(given.style)?.id ?? c.DEFAULT_STYLE,
+            },
+            medium: {
+              type: "string",
+              title: "Medium",
+              oneOf: [{ const: OWN, title: "The artist's own" }, ...MEDIA.map((m) => ({ const: m, title: m }))],
+              default: given.medium && (MEDIA as readonly string[]).includes(given.medium) ? given.medium : OWN,
+            },
+            paper: {
+              type: "string",
+              title: "Paper",
+              oneOf: [{ const: DEFAULT_PAPER_ID, title: "Default" }, ...PAPERS.map((p) => ({ const: p, title: p }))],
+              default: given.paper && (PAPERS as readonly string[]).includes(given.paper) ? given.paper : DEFAULT_PAPER_ID,
+            },
+          },
+          required: ["style", "medium", "paper"],
+        },
+      },
+      { timeout: ASK_TIMEOUT_MS },
+    );
+    if (res.action === "cancel") return "cancel";
+    if (res.action !== "accept" || !res.content) return given;
+    const pick = (v: unknown, none: string) => (typeof v === "string" && v !== none ? v : undefined);
+    return {
+      style: pick(res.content.style, ""),
+      medium: pick(res.content.medium, OWN),
+      paper: pick(res.content.paper, DEFAULT_PAPER_ID),
+    };
+  } catch (err) {
+    // The app said it supports forms but the request failed (or timed out): paint with what we have.
+    console.error(`[mcp] asking for artist/medium/paper failed: ${(err as Error).message}`);
+    return given;
+  }
+}
+
 const text = (t: string) => ({ type: "text" as const, text: t });
 const image = (png: Buffer) => ({ type: "image" as const, data: png.toString("base64"), mimeType: "image/png" });
 const fail = (t: string): CallToolResult => ({ content: [text(t)], isError: true });
@@ -33,7 +99,7 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
     {
       name: "new_picture",
       description:
-        "Start a new, empty picture and get the painting guide for the chosen artist and medium. Call it first, and again whenever the person wants a new picture or another artist, medium or paper (that clears the canvas). Read the whole guide before painting.",
+        "Start a new, empty picture and get the painting guide for the chosen artist and medium. Call it first, and again whenever the person wants a new picture or another artist, medium or paper (that clears the canvas). Pass only what the person asked for: if they named no artist, omit style, and VanBot asks them in a form for the artist, medium and paper (where the app supports that; otherwise it uses the defaults). Read the whole guide before painting.",
       inputSchema: {
         type: "object",
         properties: {
@@ -87,9 +153,22 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
   ];
 
   const handlers: Record<string, (args: Record<string, unknown>) => CallToolResult | Promise<CallToolResult>> = {
-    new_picture(args) {
-      const style = findStyle(typeof args.style === "string" ? args.style : undefined) ?? findStyle(c.DEFAULT_STYLE)!;
-      studio.newPicture(style, args.medium as string | undefined, args.paper as string | undefined);
+    async new_picture(args) {
+      let chosen: Choice = {
+        style: typeof args.style === "string" ? args.style : undefined,
+        medium: typeof args.medium === "string" ? args.medium : undefined,
+        paper: typeof args.paper === "string" ? args.paper : undefined,
+      };
+      // No artist from the person: ask them in a form, if the app can show one.
+      if (!chosen.style && server.getClientCapabilities()?.elicitation) {
+        const asked = await askForMaterials(server, c, chosen);
+        if (asked === "cancel") {
+          return { content: [text("The person cancelled the new picture; the canvas is unchanged. Ask them what they would like instead.")] };
+        }
+        chosen = asked;
+      }
+      const style = findStyle(chosen.style) ?? findStyle(c.DEFAULT_STYLE)!;
+      studio.newPicture(style, chosen.medium, chosen.paper);
       guideGiven = true;
       const info = studio.info();
       const guide = [ADAPTER_NOTE, systemPrompt, buildPaintingPrompt(style, studio.chosenMedium)].filter(Boolean).join("\n\n");

@@ -34,7 +34,7 @@ cp .env.example .env      # then put your API key in .env
 npm run dev               # server on :8787, client on http://localhost:5173
 ```
 
-On Windows you can instead double-click `start.bat` in the repo root. It checks Node, runs `npm install` on the first run and after `package-lock.json` changes, creates `.env` from `.env.example` and opens it in Notepad for the key, starts `npm run dev` and opens http://localhost:5173 in the browser. `start.bat test` opens the brush test page (`/test.html`) instead, which needs no API key. Stop it with Ctrl+C or by closing the window.
+On Windows you can instead double-click `start.bat` in the repo root. It checks Node, runs `npm install` on the first run and after `package-lock.json` changes, creates `.env` from `.env.example` and opens it in Notepad for the key, starts `npm run dev` and opens http://localhost:5173 in the browser. `start.bat test` opens the brush test page (`/test.html`) instead, which needs no API key. `start.bat live` only opens the live view of the VanBot MCP server (see Painting from the Claude app); plain `start.bat` also opens it when that server is running. Stop it with Ctrl+C or by closing the window.
 
 Get an API key at <https://platform.claude.com/> and set `ANTHROPIC_API_KEY` in `.env`. The key lives only in `.env`, which git ignores; never commit it.
 
@@ -142,20 +142,20 @@ Setup:
 
 1. `npm run build` (again after every code change).
 2. `npm run mcp-config` prints the entry for the Claude desktop app with this checkout's paths. In the app open **Settings → Developer → Edit Config**, add it under `mcpServers`, then quit and restart the app. The same output has the `claude mcp add` command for Claude Code.
-3. In a new chat, ask for a painting, e.g. "Use VanBot: paint a sunset over the sea in watercolor". Open http://localhost:8790 to watch it live.
+3. In a new chat, ask for a painting, e.g. "Use VanBot: paint a sunset over the sea in watercolor". Open http://localhost:8790 to watch it live (or run `start.bat live`, which finds the port the live view actually got).
 
 Tools:
 
 | Tool | What it does |
 |---|---|
-| `new_picture` | Clears the canvas, sets artist, medium and paper, and returns the painting guide: a short note on using the tools, then the same system prompt the API gets. |
+| `new_picture` | Clears the canvas, sets artist, medium and paper, and returns the painting guide: a short note on using the tools, then the same system prompt the API gets. When Claude passes no artist (the person named none) and the app supports MCP forms (elicitation), VanBot asks the person for artist, medium and paper in a form; otherwise it uses the defaults. |
 | `begin_instruction` | Starts an instruction: returns the previous instructions, the canvas (with the grid if `GRID_OVERLAY`) and the step-1 text, like the first API message. |
 | `paint` | The API's `paint` tool, same schema. Sanitizes and renders the strokes, then returns the new canvas and the next step's text, or says the instruction is finished. `MIN_STEPS_PER_INSTRUCTION` and `MAX_STEPS_PER_INSTRUCTION` apply as in the app. |
 | `get_canvas` | The current canvas, with or without the grid. |
 | `undo` | Removes the last `paint` call. |
 | `save_picture` | Writes the PNG and the paint calls (with plans) as JSON to `MCP_OUTPUT_DIR`. |
 
-The live view (`packages/client/live.html`, served by the MCP server on `MCP_LIVE_PORT`) animates each `paint` call at the chosen draw speed and shows the painter's notes. In development, `npm run dev -w @vanbot/client` also proxies it at http://localhost:5173/live.html.
+The live view (`packages/client/live.html`, served by the MCP server on `MCP_LIVE_PORT`) animates each `paint` call at the chosen draw speed and shows the painter's notes. If that port is taken (for example by a VanBot MCP server of another Claude app, or one left over from an earlier session), the server tries the next nine ports and then any free one, reports the address in `new_picture`'s result and writes it to `.vanbot-live.json`. `start.bat live` (or `node tools/live-url.mjs`) opens or prints it; plain `start.bat` also opens it when it is running. In development, `npm run dev -w @vanbot/client` also proxies it at http://localhost:5173/live.html (to the port in `.vanbot-live.json` when Vite starts).
 
 Differences from the app: the model is whatever you pick in the Claude app, which also adds its own system prompt; the guide arrives as a tool result, not as the system prompt; the tool cannot be forced; and there is no prompt caching to tune. The picture lives in the MCP server process (one per Claude app, shared by its chats) and is lost when it stops, so save what you want to keep. `npm run mcp-smoke -w @vanbot/server` checks the built server without a Claude app.
 
