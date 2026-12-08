@@ -127,6 +127,9 @@ textarea, input[type="text"], input[type="password"], select {
 
 .composer { display: flex; gap: 8px; }
 .composer textarea { flex: 1; resize: none; height: 64px; }
+.composer-actions { display: flex; flex-direction: column; gap: 6px; }
+.composer-actions button { white-space: nowrap; }
+.change-note { background: #fdf6e3; border: 1px solid #ecdcb0; border-radius: 6px; padding: 6px 8px; color: #6b5a2a; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
 .toolbar button { font-size: 0.85rem; padding: 5px 9px; }

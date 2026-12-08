@@ -5,6 +5,9 @@ export interface InstructionRecord {
   instruction: string;
   /** Style persona id used for this instruction. */
   style?: string;
+  /** Medium and paper the person chose for it (absent = the artist's own). */
+  medium?: string;
+  paper?: string;
   steps: SanitizedStroke[][];
 }
 
@@ -18,7 +21,7 @@ export interface StrokeLogFile {
 
 export interface ParsedStrokeFile {
   /** Instructions if the file is a full log, otherwise a single unnamed one. */
-  instructions: { instruction: string; style?: string; strokes: unknown[]; steps: unknown[][] }[];
+  instructions: { instruction: string; style?: string; medium?: string; paper?: string; strokes: unknown[]; steps: unknown[][] }[];
   background?: string;
 }
 
@@ -35,12 +38,21 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
       return {
         background: typeof canvas?.background === "string" ? canvas.background : undefined,
         instructions: o.instructions.map((rec) => {
-          const r = (rec ?? {}) as { instruction?: unknown; style?: unknown; steps?: unknown; strokes?: unknown };
+          const r = (rec ?? {}) as {
+            instruction?: unknown;
+            style?: unknown;
+            medium?: unknown;
+            paper?: unknown;
+            steps?: unknown;
+            strokes?: unknown;
+          };
           const rawSteps = Array.isArray(r.steps) ? r.steps.filter((s): s is unknown[] => Array.isArray(s)) : [];
           const strokes = Array.isArray(r.strokes) ? r.strokes : rawSteps.flat();
           return {
             instruction: typeof r.instruction === "string" ? r.instruction : "",
             style: typeof r.style === "string" ? r.style : undefined,
+            medium: typeof r.medium === "string" ? r.medium : undefined,
+            paper: typeof r.paper === "string" ? r.paper : undefined,
             strokes,
             steps: Array.isArray(r.strokes) ? [r.strokes] : rawSteps,
           };

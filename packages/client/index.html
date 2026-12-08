@@ -13,7 +13,7 @@
       </section>
       <aside class="panel">
         <h1>VanBot</h1>
-        <p class="hint">Tell the painter what to paint. Each instruction can build on the last.</p>
+        <p class="hint" id="modeHint">Tell the painter what to paint.</p>
         <div id="messages" class="messages" aria-live="polite"></div>
         <form id="passwordForm" class="row" hidden>
           <input type="password" id="password" placeholder="App password" autocomplete="current-password" />
@@ -35,15 +35,20 @@
           <select id="speed"></select>
           <button type="button" id="next" title="Draw the next stroke (N)" hidden>Next ▶</button>
         </label>
+        <p id="changeNote" class="hint change-note" hidden></p>
         <form id="composer" class="composer">
           <textarea id="instruction" placeholder="e.g. paint a sunset over the sea" maxlength="4000"></textarea>
-          <button type="submit" id="send" class="primary">Paint</button>
+          <div class="composer-actions">
+            <button type="submit" id="send" class="primary">Paint</button>
+            <button type="button" id="newPicture" title="Start a new picture on a blank canvas (Ctrl+Enter). Undo brings the old one back." hidden>New picture</button>
+          </div>
         </form>
         <div class="toolbar">
           <button id="stop" disabled>Stop</button>
           <button id="undo" disabled>Undo</button>
           <button id="clear">Clear</button>
-          <button id="replay" title="Repaint the whole picture from the start at the chosen draw speed">Replay</button>
+          <button id="replay" title="Redraw the same strokes from the start at the chosen draw speed">Replay</button>
+          <button id="repaint" title="Paint all instructions again on a blank canvas with the artist, medium and paper chosen now. The painter paints them anew; Undo brings the old picture back.">Repaint in this style</button>
           <button id="export">Export PNG</button>
           <button id="save">Save strokes</button>
           <button id="load">Load strokes</button>
