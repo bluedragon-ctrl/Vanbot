@@ -18,8 +18,12 @@ export interface StylePersona {
   description: string;
   /** What the artist's pictures look like, independent of the medium. Empty = no extra guidance. */
   vision: string;
-  /** How this artist draws people and animals (see FIGURE_GUIDANCE). */
-  figures: FigureApproach;
+  /**
+   * How this artist draws people and animals (see FIGURE_GUIDANCE). Unset =
+   * no figure guidance in the prompt, for artists whose figures are only a
+   * few strokes or silhouettes (it costs several hundred tokens per request).
+   */
+  figures?: FigureApproach;
   /** The medium the artist usually works in (used unless the person picks another). */
   defaultMedium: Medium;
   /** Settings and notes that apply only while the artist works in its own `defaultMedium`. */
@@ -77,7 +81,6 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "poster",
-    figures: "illustrator",
     defaultMedium: "digital",
     name: "Bold poster",
     description: "Flat hard shapes, few strong colors",
@@ -89,7 +92,6 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "ink",
-    figures: "gestural",
     defaultMedium: "ink",
     name: "Zen minimalist",
     description: "Few calligraphic strokes, lots of empty space",

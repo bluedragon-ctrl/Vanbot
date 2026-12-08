@@ -126,8 +126,9 @@ Fill the \`plan\` field first with a short composition plan: what you will paint
 /**
  * The painting block, sent as a second system block after the base prompt
  * (its own cache breakpoint): the artist (how the picture should look, how it
- * draws people and animals) joined with the medium (how the marks are made).
- * The medium is the person's choice, else the artist's own.
+ * draws people and animals if it has figure guidance) joined with the medium
+ * (how the marks are made). The medium is the person's choice, else the
+ * artist's own. Only what applies to this pair is sent.
  */
 export function buildPaintingPrompt(style: StylePersona, chosenMedium?: Medium): string {
   const { medium, own, texture } = paintingMaterials(style, chosenMedium);
@@ -139,11 +140,7 @@ export function buildPaintingPrompt(style: StylePersona, chosenMedium?: Medium):
 
 The person chose this artist. The artist decides what the picture looks like: composition, palette, light, mood, level of detail and use of space. Follow these preferences for everything you paint; where they conflict with the general tips above, the artist wins (the stroke format and the rules about coordinates, budget and steps still apply).
 
-${vision}${ownNotes}
-
-## People and animals
-
-${FIGURE_GUIDANCE[style.figures]}`);
+${vision}${ownNotes}${style.figures ? `\n\n## People and animals\n\n${FIGURE_GUIDANCE[style.figures]}` : ""}`);
 
   const texts = texture !== undefined ? ` (texture ${texture})` : "";
   const which =
@@ -156,11 +153,19 @@ ${which} Set \`medium\` on single strokes only for deliberate contrast.
 
 ${MEDIUM_GUIDES[medium].guidance.trim()}`);
 
-  sections.push(`# Artist and medium together
+  const keep =
+    "This applies to what you paint now. If the canvas already contains parts in another style or medium, keep them as they are unless the instruction asks you to restyle or repaint them.";
+  // In its own medium the artist's text was written for it, so the rule for
+  // joining the two is only needed when the person chose another medium.
+  sections.push(
+    own
+      ? keep
+      : `# Artist and medium together
 
 The artist decides what to paint and how it should look; the medium decides how the marks are made: stroke widths, opacity, hardness, layering order, and how to fix and erase. Where the artist's text gives stroke values or an order that do not suit ${medium}, keep the artist's intent and reach it with ${medium}'s technique. Keep the artist's palette as far as ${medium} allows, as its guide says.
 
-This applies to what you paint now. If the canvas already contains parts in another style or medium, keep them as they are unless the instruction asks you to restyle or repaint them.`);
+${keep}`,
+  );
 
   return sections.join("\n\n");
 }

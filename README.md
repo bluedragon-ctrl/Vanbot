@@ -154,16 +154,16 @@ The **Medium** and **Paper** menus below Artist override the artist's defaults f
 
 The ids of renamed artists stay the same, so saved settings and stroke logs keep working. Texture, paper and the artist's medium-specific notes (`own` in `styles.ts`, e.g. the illustrator's ink outlines and opaque fills) apply only while the artist works in its own medium; in another medium the medium's own defaults apply. Each medium has a default paper (`MEDIUM_GUIDES`): watercolor, pastel, dry, charcoal and pencil use cold-pressed paper, the others smooth.
 
-Each artist also picks how it draws people and animals (`figures`, guidance in `packages/shared/src/figures.ts`):
+Most artists also pick how they draw people and animals (`figures`, guidance in `packages/shared/src/figures.ts`). It is optional: Bold poster and Zen minimalist have none, because their figures are silhouettes or a few strokes and the guidance costs several hundred tokens per request.
 
 | Approach | Artists | Character |
 |---|---|---|
 | academic | Classic, Detailed realist, Careful sketcher, Dramatic draughtsman | Observed proportions (7.5 heads), the head as an egg with features placed by measure, volumes, faces modelled in planes. |
 | naive | Naive / childlike, Folk painter | Big heads, figures built from a few simple shapes, dot eyes and rosy cheeks, patterned clothes, friendly animals. |
-| gestural | Impressionist, Airy lyricist, Zen minimalist, Quick sketcher | Line of action first, masses rather than outlines, features only as shadows, distant figures as dabs. |
-| illustrator | Bold poster, Dreamy pastel, Storybook illustrator | Stylised proportions (5–6 heads), expressive eyes and poses, flat fills, one shadow tone, outlines last. |
+| gestural | Impressionist, Airy lyricist, Quick sketcher | Line of action first, masses rather than outlines, features only as shadows, distant figures as dabs. |
+| illustrator | Dreamy pastel, Storybook illustrator | Stylised proportions (5–6 heads), expressive eyes and poses, flat fills, one shadow tone, outlines last. |
 
-The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, `vision`, figure approach, default medium, optional `own` texture / paper / notes). To add one, add an entry there; the UI menu and the server pick it up automatically. Keep the `vision` free of medium names and medium technique (a test checks it); technique belongs in `media-guides.ts`. `npm run dump-prompts -- <dir> 3 all` writes the prompt for every artist × medium pair.
+The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, `vision`, optional figure approach, default medium, optional `own` texture / paper / notes). The prompt carries only what applies: own notes only in the artist's own medium, figure guidance only if the artist has it, and the rule for joining artist and medium only when you chose another medium. To add one, add an entry there; the UI menu and the server pick it up automatically. Keep the `vision` free of medium names and medium technique (a test checks it); technique belongs in `media-guides.ts`. `npm run dump-prompts -- <dir> 3 all` writes the prompt for every artist × medium pair.
 
 ## Paint media
 

@@ -10,16 +10,18 @@ describe("artists (style personas)", () => {
     expect(findStyle(DEFAULT_STYLE_ID)).toBeDefined();
   });
 
-  it("each pick a known medium and a figure approach with guidance", () => {
+  it("each pick a known medium and, if any, a figure approach with guidance", () => {
     for (const s of STYLES) {
       expect(MEDIA).toContain(s.defaultMedium);
+      if (s.figures === undefined) continue;
       expect(FIGURE_APPROACHES).toContain(s.figures);
       expect(FIGURE_GUIDANCE[s.figures].length).toBeGreaterThan(200);
     }
   });
 
   it("use every figure approach", () => {
-    expect(new Set(STYLES.map((s) => s.figures))).toEqual(new Set(FIGURE_APPROACHES));
+    const used = new Set(STYLES.flatMap((s) => (s.figures ? [s.figures] : [])));
+    expect(used).toEqual(new Set(FIGURE_APPROACHES));
   });
 
   // The vision must hold with any medium; medium technique belongs in MEDIUM_GUIDES
