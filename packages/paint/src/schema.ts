@@ -41,7 +41,8 @@ export const ColorSchema = z
  */
 export const StrokeSchema = z.object({
   shape: z.enum(BRUSH_SHAPES).optional(),
-  color: ColorSchema,
+  /** Required unless `erase` is set. */
+  color: ColorSchema.optional(),
   opacity: num.optional(),
   width: num,
   widthEnd: num.optional(),
@@ -63,6 +64,11 @@ export const StrokeSchema = z.object({
   paper: z.string().max(32).optional(),
   /** Extra seed for the stroke's randomness (texture pattern). */
   seed: num.optional(),
+  /**
+   * Eraser: lifts paint back to the bare canvas. Shape, width, hardness and
+   * opacity apply (opacity < 1 = partial lift); colour and medium are ignored.
+   */
+  erase: z.boolean().optional(),
 });
 
 export type Segment = z.infer<typeof SegmentSchema>;
@@ -97,6 +103,8 @@ export interface SanitizedStroke {
   paper?: Paper;
   /** Extra seed (integer). */
   seed?: number;
+  /** Eraser stroke: painted as flat digital paint in the canvas background colour. */
+  erase?: true;
 }
 
 export const DEFAULT_ASPECT: Record<BrushShape, number> = {

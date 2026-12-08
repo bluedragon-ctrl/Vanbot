@@ -229,6 +229,7 @@ export function createPainter(c: ServerConfig) {
     const sanitizeOptions = () => ({
       canvasWidth: c.CANVAS_WIDTH,
       canvasHeight: c.CANVAS_HEIGHT,
+      background: c.BACKGROUND_COLOR,
       defaults: {
         medium: userMedium ?? (isMedium(callMedium) ? callMedium : materials.medium),
         texture: materials.texture,

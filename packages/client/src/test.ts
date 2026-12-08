@@ -74,6 +74,7 @@ async function render() {
   const { strokes, dropped } = sanitizeStrokes(applyOverrides(raw), {
     canvasWidth: config.canvasWidth,
     canvasHeight: config.canvasHeight,
+    background: config.backgroundColor,
   });
   if (clearFirst.checked) clearCanvas();
   const ctx = get2d(canvas);

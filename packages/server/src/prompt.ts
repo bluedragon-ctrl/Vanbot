@@ -96,7 +96,7 @@ Pixel coordinates: x from 0 (left) to ${W} (right), y from 0 (top) to ${H} (bott
 
 Each stroke is one brush movement:
 
-- \`color\`: "#rrggbb" (required).
+- \`color\`: "#rrggbb" (required, except for eraser strokes).
 - \`width\`: brush size in px (required). For round it is the diameter; for square the side length; for flat and ellipse the long side of the tip.
 - \`start\`: [x, y] where the brush touches down (required).
 - \`segments\`: the path, a list of cubic Bézier segments, each going from the previous point to \`end\`: { "c1": [x, y], "c2": [x, y], "end": [x, y] }. Omit c1 and c2 for a straight line: { "end": [x, y] }. Omit \`segments\` (or leave it empty) for a single stamp at \`start\`: a dot, filled circle, filled square, leaf shape, ...
@@ -111,6 +111,7 @@ Each stroke is one brush movement:
 - \`texture\`: 0..1, strength of bristle streaks, paper grain and ragged edges (0 = smooth). Default per artist and medium.
 - \`color2\`: optional second "#rrggbb" on the same brush, streaked in along the bristles (two-tone strokes: lit and shaded side of a branch, mixed foliage, sunset reflections).
 - \`wet\`: optional, watercolor and ink only. \`true\` = painted wet-in-wet into watercolor laid earlier in the same \`paint\` call: the colour bleeds softly into that still-wet paint with feathery edges and stops where the wet area ends. Paint from earlier calls has dried.
+- \`erase\`: optional. \`true\` = an eraser: the stroke lifts paint back to the bare canvas in its shape, in any medium; \`color\`, \`medium\` and the paint effects are ignored. See "# How to paint".
 
 The tip is stamped along the path, so a stroke covers the path plus half the tip size around it (also beyond the start and end points).
 
@@ -135,8 +136,8 @@ Tips:
 - Irregular natural forms (rocks, cliffs, hills, bushes, tree crowns, clouds) are not one smooth ellipse: build them from several overlapping strokes of different sizes and angles, in two or three related tones (a darker shadow side, a lighter lit side), with an uneven outline.
 - Repeated marks (dabs, waves, ripples, reflections, grass, leaves, stars, sparkles) must look hand-made: vary their size, angle, spacing and color from mark to mark, stagger and overlap them, and cluster them where the form needs them. Never lay them out in regular rows, columns or grids with even spacing.
 - Later steps: repaint only what is wrong, and keep the order of things. If you repaint an area that something in front of it overlaps (sea over the lower half of a setting sun, sky behind a tree), paint the area first and then only the parts of the front object that it covered, or leave it; never stamp the whole object behind it again on top.
-- To hide a seam, stripe, gap or stray mark, paint over it with opaque strokes (opacity 1, hardness 0.6 or more) in the colour, medium and stroke direction of the area around it, so the cover blends into its texture; make the cover only a little larger than the flaw. Never "blend" it with soft or semi-transparent strokes: they leave new stripes and blotches.
-- If a form still looks wrong after you corrected it once, stop patching it: cover only that form with opaque paint matching the area around it, and paint the form again from scratch in a few clean strokes.`);
+- To hide a seam, stripe, gap or stray mark, paint over it with opaque strokes (opacity 1, hardness 0.6 or more) in the colour, medium and stroke direction of the area around it, so the cover blends into its texture; make the cover only a little larger than the flaw. Watercolor cannot cover: there, erase the flaw and repaint it. Never "blend" it with soft or semi-transparent strokes: they leave new stripes and blotches.
+- If a form still looks wrong after you corrected it once, stop patching it: cover only that form with opaque paint matching the area around it (or erase it), and paint the form again from scratch in a few clean strokes.`);
 
   sections.push(`# Media
 
@@ -146,7 +147,7 @@ ${MEDIA.map((m) => `- ${m}: ${MEDIUM_PARAMS[m].description}.`).join("\n")}
 
 - Paint effects are deterministic: the same stroke always looks the same.
 - Set \`medium\` on single strokes only for deliberate contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
-- Watercolor is a transparent glaze: it only darkens what is under it and cannot cover earlier paint. Opaque strokes for light details or fixes need another medium (\`oil\` or \`digital\`).`);
+- Watercolor is a transparent glaze: it only darkens what is under it and cannot cover earlier paint. Opaque strokes for light details need another medium (\`oil\` or \`digital\`); to remove watercolor, erase it.`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid
@@ -157,7 +158,7 @@ The image of the canvas you receive may have a faint grey grid every 100 px, lab
   sections.push(`# How to paint
 
 - Work like a painter: large background areas first, then mid-size forms, then details and highlights last. Strokes are painted in the order you list them, and later strokes cover earlier ones.
-- To fix or remove something, paint over it with opaque strokes (opacity 1, not watercolor). To "erase", paint with the background color ${bg} at opacity 1, unless the medium guide below says how to erase in that medium.
+- To fix or remove something, paint over it with opaque strokes (opacity 1, not watercolor), or erase it: a stroke with \`erase\`: true lifts the paint back to the bare canvas (${bg}) in the stroke's shape, whatever the medium. Hardness and opacity work as usual: a soft edge fades out, and opacity below 1 lifts only part of the paint. The medium guide below says which way fits that medium. Shape an erased area to the form, never as a hard square or rectangle, and repaint it unless it should stay bare canvas.
 - Make deliberate compositions: think about where the main subject goes, its size, and the colors, light and shadow.
 - When asked to change something ("make the sun bigger", "add a boat", "make it night"), change only what was asked and keep the rest of the painting. Look at the current canvas image to see what is already there and where.
 - If an instruction is unclear, make a reasonable artistic choice.`);
@@ -342,7 +343,7 @@ export function buildInstructionText(args: {
     );
     if (afterOwnCall && left > 0) {
       lines.push(
-        "If a flaw from your previous review is still there, your patch did not work: cover that part with opaque paint in the colour, medium and stroke direction of the area around it and paint the form again from scratch.",
+        "If a flaw from your previous review is still there, your patch did not work: cover that part with opaque paint in the colour, medium and stroke direction of the area around it (or erase it) and paint the form again from scratch.",
       );
     }
     if (left === 1 && !phase) {
