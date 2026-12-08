@@ -9,6 +9,7 @@ import {
   MEDIUM_PARAMS,
   PAPER_PARAMS,
   PAPERS,
+  paintingMaterials,
   sanitizeStrokes,
   STYLES,
   type PaintEvent,
@@ -17,6 +18,7 @@ import {
   type SanitizedStroke,
   type StepTurn,
 } from "@vanbot/shared";
+import { showArtistInfo } from "./artist-info.js";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG } from "./config.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration, type DrawSpeed } from "./speed.js";
@@ -822,9 +824,21 @@ function showStyleHint() {
   styleHint.textContent = style?.description ?? "";
   // The first option of Medium / Paper follows the style.
   mediumSelect.options[0].text = `Artist (${style?.defaultMedium ?? "digital"})`;
-  const paper = config.paperTexture || style?.defaultPaper || "smooth";
-  paperSelect.options[0].text = `${config.paperTexture ? "Server" : "Artist"} (${paper})`;
+  // The default paper depends on the medium: the artist's own paper in its own medium, else the medium's.
+  const chosen = isMedium(mediumSelect.value) ? mediumSelect.value : undefined;
+  const paper = config.paperTexture || (style ? paintingMaterials(style, chosen).paper : "smooth");
+  const source = config.paperTexture ? "Server" : chosen && chosen !== style?.defaultMedium ? "Medium" : "Artist";
+  paperSelect.options[0].text = `${source} (${paper})`;
 }
+$<HTMLButtonElement>("artistInfo").addEventListener("click", () => {
+  const style = findStyle(styleSelect.value);
+  if (!style) return;
+  showArtistInfo($<HTMLDialogElement>("artistDialog"), style, {
+    medium: isMedium(mediumSelect.value) ? mediumSelect.value : undefined,
+    paper: isPaper(paperSelect.value) ? paperSelect.value : undefined,
+    serverPaper: isPaper(config.paperTexture) ? config.paperTexture : undefined,
+  });
+});
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
   showStyleHint();
@@ -851,6 +865,7 @@ const savedPaper = localStorage.getItem(PAPER_KEY);
 if (isPaper(savedPaper)) paperSelect.value = savedPaper;
 mediumSelect.addEventListener("change", () => {
   localStorage.setItem(MEDIUM_KEY, mediumSelect.value);
+  showStyleHint();
   updateChangeNote();
 });
 paperSelect.addEventListener("change", () => {

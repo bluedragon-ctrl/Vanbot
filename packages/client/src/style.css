@@ -158,6 +158,55 @@ textarea, input[type="text"], input[type="password"], select {
 .style-row select { min-width: 0; }
 .style-row select { flex: 1; }
 .style-hint { margin-top: -4px; }
+.artist-label { flex: 1; min-width: 0; }
+.info-button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--accent);
+  flex: none;
+}
+
+/* Artist setup popup */
+.artist-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+}
+.artist-dialog::backdrop { background: rgba(0, 0, 0, 0.3); }
+.artist-dialog-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.artist-dialog-head h2 { margin: 0; font-size: 1.1rem; }
+.artist-dialog-head form { margin: 0; }
+.artist-dialog-head button { padding: 2px 8px; }
+.artist-info-body { padding: 12px 16px 16px; font-size: 0.9rem; line-height: 1.45; }
+.artist-info-body h3 { font-size: 0.95rem; margin: 14px 0 4px; }
+.artist-info-body details { margin-top: 10px; }
+.artist-info-body summary { cursor: pointer; font-weight: 600; }
+.artist-info-body ul { margin: 4px 0; padding-left: 20px; }
+.artist-info-body p { margin: 4px 0; }
+.artist-info-body code { font-size: 0.85em; background: #f1efe9; padding: 0 3px; border-radius: 3px; }
+.artist-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 10px 0 0; }
+.artist-facts dt { color: var(--muted); }
+.artist-facts dd { margin: 0; }
 .media-row > label { flex: 1; min-width: 0; }
 .style-row #next { padding: 5px 10px; }
 .style-row #next.waiting { border-color: var(--accent); background: var(--accent); color: #fff; }

@@ -1,14 +1,17 @@
 /**
- * Writes the full system prompt (base + style block) for every style to
- * <outDir>/system-<style>.md, e.g. for simulating VanBot with a subagent.
- * Usage: npm run dump-prompts -- <outDir> [maxSteps]
+ * Writes the full system prompt (base + artist/medium block) for every artist
+ * in its own medium to <outDir>/system-<artist>.md, e.g. for simulating
+ * VanBot with a subagent. With "all" as the third argument it also writes
+ * every artist × medium pair to <outDir>/system-<artist>-<medium>.md.
+ * Usage: npm run dump-prompts -- <outDir> [maxSteps] [all]
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { STYLES } from "@vanbot/shared";
-import { buildStylePrompt, buildSystemPrompt } from "../packages/server/src/prompt.js";
+import { MEDIA, STYLES } from "@vanbot/shared";
+import { buildPaintingPrompt, buildSystemPrompt } from "../packages/server/src/prompt.js";
 
 const outDir = process.argv[2] ?? "prompts";
 const maxSteps = Number(process.argv[3] ?? 3);
+const matrix = process.argv[4] === "all";
 mkdirSync(outDir, { recursive: true });
 const cfg = {
   CANVAS_WIDTH: 1024, CANVAS_HEIGHT: 1024, BACKGROUND_COLOR: "#ffffff",
@@ -16,8 +19,15 @@ const cfg = {
   GRID_OVERLAY: true, PLAN_FIELD: true,
 } as Parameters<typeof buildSystemPrompt>[0];
 const base = buildSystemPrompt(cfg, { toolForced: false });
+let n = 0;
 for (const s of STYLES) {
-  const style = buildStylePrompt(s);
-  writeFileSync(`${outDir}/system-${s.id}.md`, style ? `${base}\n\n${style}` : base);
+  writeFileSync(`${outDir}/system-${s.id}.md`, `${base}\n\n${buildPaintingPrompt(s)}`);
+  n++;
+  if (!matrix) continue;
+  for (const m of MEDIA) {
+    if (m === s.defaultMedium) continue;
+    writeFileSync(`${outDir}/system-${s.id}-${m}.md`, `${base}\n\n${buildPaintingPrompt(s, m)}`);
+    n++;
+  }
 }
-console.log(`wrote ${STYLES.length} prompts to ${outDir}/`);
+console.log(`wrote ${n} prompts to ${outDir}/`);

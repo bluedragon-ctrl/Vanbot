@@ -130,38 +130,40 @@ No `segments` means a single stamp (dot, filled circle, filled square, leaf). A 
 
 ## Artists (style personas)
 
-An artist (style persona) is a set of painting preferences Claude follows: edge softness, palette, level of detail, use of empty space, stroke character, and how it draws people and animals. Pick one in the Artist menu before an instruction; you can switch styles between instructions (for example a watercolor background, then ink details).
+An artist (style persona) is how a painter sees: composition, palette, light, level of detail, use of empty space, character of the marks, and how it draws people and animals. Pick one in the Artist menu before an instruction; you can switch artists between instructions.
 
-The **Medium** and **Paper** menus below Artist override the artist's defaults for new instructions ("Artist (…)" = the artist's own). A chosen medium replaces the style's default medium and any call-level medium the model sets, and the model is told about it; it may still give single strokes another medium for contrast. A chosen paper replaces `PAPER_TEXTURE` and the style's paper. Both choices are remembered in the browser.
+**Artist and medium are separate.** The artist says *what the picture looks like*; the medium says *how the marks are made* (stroke widths, opacity, layering order, fixing and erasing, its natural palette). The artist's text never names a medium. The prompt joins the two: an `# Artist` block (the artist's vision and figure approach), a `# Medium` block (the guide for the medium in use, from `packages/shared/src/media-guides.ts`) and a short rule for combining them. The artist wins on composition, palette and mood; the medium wins on technique, so a Dramatic draughtsman in watercolor paints bold chiaroscuro with glazes, and a colourful Impressionist in pencil uses coloured pencils.
 
-| Style | Character |
-|---|---|
-| Classic | No extra guidance (the base prompt only). |
-| Impressionist | Broken color, short visible dabs, colored shadows, fills the canvas. |
-| Watercolor | Transparent soft washes, layering, white paper left bare. |
-| Bold poster | Flat, hard, opaque shapes in 4–6 strong colors, simple silhouettes. |
-| Ink minimalist | Few tapered calligraphic strokes in black and grey, lots of empty space. |
-| Detailed realist | Consistent light and shadow, atmospheric perspective, uses all steps to refine. |
-| Dreamy pastel | Very soft, light pastel colors, glows, low contrast. |
-| Naive / childlike | Bright colors, dark outlines, flat symbolic shapes. |
-| Pencil sketch | Graphite greys: light construction lines, varied line weight, hatching and cross-hatching, smudged soft tone, white paper for highlights. |
-| Charcoal drawing | Big masses of tone smudged into soft transitions, gestural lines, velvety blacks, strong light and shadow. |
-| Folk painter | Flat, bright gouache, decorative patterns, no perspective, the canvas filled edge to edge. |
-| Quick sketcher | Loose pen lines and a few grey washes on the white page, like an urban sketchbook. |
-| Storybook illustrator | Watercolor washes with ink outlines on top, expressive characters, warm palette. |
+The **Medium** and **Paper** menus below Artist override the artist's defaults for new instructions ("Artist (…)" = the artist's own). A chosen medium replaces the artist's medium and any call-level medium the model sets; the model may still give single strokes another medium for contrast. A chosen paper replaces `PAPER_TEXTURE` and the default paper. Both choices are remembered in the browser.
 
-Each persona also has a default paint medium (and optionally a texture strength): classic oil (texture 0.3), impressionist oil (0.75), watercolor watercolor, poster digital, ink ink, realist oil (0.25), pastel pastel, naive dry (0.45), pencil pencil, charcoal charcoal, folk oil (0.15), sketcher ink, illustrator watercolor. Watercolor, pastel, naive, pencil, charcoal, sketcher and illustrator draw on cold-pressed paper (`defaultPaper`).
+| Artist (id) | Own medium | Character |
+|---|---|---|
+| Classic (`classic`) | oil, texture 0.3 | No extra guidance (the base prompt only). |
+| Impressionist (`impressionist`) | oil, texture 0.75 | Broken colour, short visible dabs, coloured shadows, fills the canvas. |
+| Airy lyricist (`watercolor`) | watercolor | Light and fresh, soft edges, lots of untouched paper, a crisp focus. |
+| Bold poster (`poster`) | digital | Flat, hard shapes in 4–6 strong colours, simple silhouettes. |
+| Zen minimalist (`ink`) | ink | Few tapered calligraphic strokes in black and grey, lots of empty space. |
+| Detailed realist (`realist`) | oil, texture 0.25 | Consistent light and shadow, atmospheric perspective, uses all steps to refine. |
+| Dreamy pastel (`pastel`) | pastel | Very soft, light pastel colours, glows, low contrast. |
+| Naive / childlike (`naive`) | dry, texture 0.45, cold paper | Bright colours, dark outlines, flat symbolic shapes. |
+| Careful sketcher (`pencil`) | pencil | Construction lines, varied line weight, hatched tone, the subject on a white page. |
+| Dramatic draughtsman (`charcoal`) | charcoal | Big masses of dark and light, gestural lines, strong chiaroscuro. |
+| Folk painter (`folk`) | oil, texture 0.15 | Flat, bright colour, decorative patterns, no perspective, the canvas filled edge to edge. |
+| Quick sketcher (`sketcher`) | ink (+ watercolor washes), cold paper | Loose fast lines and a few grey tones on the white page, like an urban sketchbook. |
+| Storybook illustrator (`illustrator`) | watercolor (+ ink outlines, oil fills) | Clear outlines over soft colour, expressive characters, warm palette. |
+
+The ids of renamed artists stay the same, so saved settings and stroke logs keep working. Texture, paper and the artist's medium-specific notes (`own` in `styles.ts`, e.g. the illustrator's ink outlines and opaque fills) apply only while the artist works in its own medium; in another medium the medium's own defaults apply. Each medium has a default paper (`MEDIUM_GUIDES`): watercolor, pastel, dry, charcoal and pencil use cold-pressed paper, the others smooth.
 
 Each artist also picks how it draws people and animals (`figures`, guidance in `packages/shared/src/figures.ts`):
 
 | Approach | Artists | Character |
 |---|---|---|
-| academic | Classic, Detailed realist, Pencil, Charcoal | Observed proportions (7.5 heads), the head as an egg with features placed by measure, volumes, faces modelled in planes. |
+| academic | Classic, Detailed realist, Careful sketcher, Dramatic draughtsman | Observed proportions (7.5 heads), the head as an egg with features placed by measure, volumes, faces modelled in planes. |
 | naive | Naive / childlike, Folk painter | Big heads, figures built from a few simple shapes, dot eyes and rosy cheeks, patterned clothes, friendly animals. |
-| gestural | Impressionist, Watercolor, Ink minimalist, Quick sketcher | Line of action first, masses rather than outlines, features only as shadows, distant figures as dabs. |
+| gestural | Impressionist, Airy lyricist, Zen minimalist, Quick sketcher | Line of action first, masses rather than outlines, features only as shadows, distant figures as dabs. |
 | illustrator | Bold poster, Dreamy pastel, Storybook illustrator | Stylised proportions (5–6 heads), expressive eyes and poses, flat fills, one shadow tone, outlines last. |
 
-The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, prompt guidance, figure approach, default medium). To add one, add an entry there; the UI menu and the server pick it up automatically.
+The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, `vision`, figure approach, default medium, optional `own` texture / paper / notes). To add one, add an entry there; the UI menu and the server pick it up automatically. Keep the `vision` free of medium names and medium technique (a test checks it); technique belongs in `media-guides.ts`. `npm run dump-prompts -- <dir> 3 all` writes the prompt for every artist × medium pair.
 
 ## Paint media
 
@@ -178,9 +180,9 @@ Strokes are painted in a *medium* that makes them look like real paint instead o
 | `charcoal` | Dry drawing medium: pigment catches on the peaks of the paper (`dryTooth`), so light marks and soft edges break into white speckles while firm marks give deep, velvety black; dusty edges, coarse tooth even on smooth paper. Wide, soft strokes read as smudged tone (less tooth). |
 | `pencil` | Graphite or coloured pencil: like charcoal, but a fine tooth, thin lines that taper and lighten at the ends, faint streaks along the stroke. Low opacity counts as light pressure (grainier). Tone from hatching or soft smudges. |
 
-Defaults are resolved on the server: stroke field → call-level `medium` → the style persona's `defaultMedium` / `defaultTexture` → `digital`. Server responses and saved logs therefore carry explicit values; old logs without `medium` render exactly as before.
+Defaults are resolved on the server (`paintingMaterials` in `styles.ts`): medium = stroke field → the Medium menu → call-level `medium` → the artist's `defaultMedium`; texture = stroke field → the artist's own texture (only in its own medium) → the medium's preset. Server responses and saved logs therefore carry explicit values; old logs without `medium` render exactly as before.
 
-**Paper.** Textured strokes carry a `paper`: `smooth` (default, fine even grain), `cold` (cold-pressed, visible tooth) or `rough`. The paper is fixed to canvas coordinates and shows only through paint: grain, dry-brush strokes skipping its valleys, and watercolor granulation; the background stays flat. The server sets it: the Paper menu, else `PAPER_TEXTURE` in `.env` for every style, else the persona's `defaultPaper` (watercolor, pastel, naive, pencil and charcoal: `cold`). The model does not choose it.
+**Paper.** Textured strokes carry a `paper`: `smooth` (default, fine even grain), `cold` (cold-pressed, visible tooth) or `rough`. The paper is fixed to canvas coordinates and shows only through paint: grain, dry-brush strokes skipping its valleys, and watercolor granulation; the background stays flat. The server sets it: the Paper menu, else `PAPER_TEXTURE` in `.env` for every style, else the artist's own paper (only in its own medium), else the medium's paper (watercolor, pastel, dry, pencil and charcoal: `cold`). The model does not choose it.
 
 **Wet-in-wet.** Watercolor leaves the paper wet until the end of the step (one `paint` call). A watercolor or ink stroke with `wet: true` painted into that wet area bleeds into it with a soft, feathery front and stops where the wet area ends; on dry paper it looks as without `wet`. Paint from earlier steps has dried, so the client calls `BrushRenderer.dry()` at every step (also on replay, load, undo and clear). Saved stroke logs keep their steps, so loading a log repaints it the same way.
 

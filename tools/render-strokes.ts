@@ -15,7 +15,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
 import { parseArgs } from "node:util";
-import { fillBackground, findStyle, isMedium, isPaper, type Paper, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
+import { fillBackground, findStyle, isMedium, isPaper, paintingMaterials, type Paper, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
 
 const W = Number(process.env.CANVAS_WIDTH ?? 1024);
 const H = Number(process.env.CANVAS_HEIGHT ?? 1024);
@@ -42,11 +42,12 @@ const style = opt.style ? findStyle(opt.style) : undefined;
 if (opt.style && !style) throw new Error(`unknown style ${opt.style}`);
 for (const m of [opt.medium, opt["force-medium"]]) if (m && !isMedium(m)) throw new Error(`unknown medium ${m}`);
 if (opt.paper && !isPaper(opt.paper)) throw new Error(`unknown paper ${opt.paper}`);
+const materials = style ? paintingMaterials(style, opt.medium as Medium | undefined) : undefined;
 const defaults = {
-  medium: (opt.medium as Medium | undefined) ?? style?.defaultMedium,
-  texture: opt.texture !== undefined ? Number(opt.texture) : style?.defaultTexture,
+  medium: (opt.medium as Medium | undefined) ?? materials?.medium,
+  texture: opt.texture !== undefined ? Number(opt.texture) : materials?.texture,
   load: opt.load !== undefined ? Number(opt.load) : undefined,
-  paper: (opt.paper as Paper | undefined) ?? style?.defaultPaper,
+  paper: (opt.paper as Paper | undefined) ?? materials?.paper,
 };
 const canvas = createCanvas(W, H);
 const ctx = canvas.getContext("2d");

@@ -19,9 +19,12 @@
           <input type="password" id="password" placeholder="App password" autocomplete="current-password" />
           <button type="submit">Unlock</button>
         </form>
-        <label class="style-row">Artist
-          <select id="style"></select>
-        </label>
+        <div class="style-row">
+          <label class="style-row artist-label">Artist
+            <select id="style"></select>
+          </label>
+          <button type="button" id="artistInfo" class="info-button" title="Show the artist's setup" aria-label="Show the artist's setup">?</button>
+        </div>
         <p id="styleHint" class="hint style-hint"></p>
         <div class="style-row media-row">
           <label class="style-row" title="Paint medium for new instructions; the artist's own medium unless you pick one">Medium
@@ -57,6 +60,13 @@
         <div id="status" class="status"></div>
       </aside>
     </main>
+    <dialog id="artistDialog" class="artist-dialog">
+      <div class="artist-dialog-head">
+        <h2 class="artist-info-title"></h2>
+        <form method="dialog"><button aria-label="Close">✕</button></form>
+      </div>
+      <div class="artist-info-body"></div>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
