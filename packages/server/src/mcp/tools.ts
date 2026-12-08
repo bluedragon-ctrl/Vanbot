@@ -1,0 +1,225 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { findStyle, MEDIA, PAPERS, STYLES } from "@vanbot/shared";
+import type { ServerConfig } from "../config.js";
+import { buildPaintTool } from "../paint-tool.js";
+import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, minSteps } from "../prompt.js";
+import type { Studio } from "./studio.js";
+
+/** Read before the VanBot guide: how the API-oriented prompt maps onto these tools. */
+const ADAPTER_NOTE = `# Working through the VanBot tools
+
+You are painting for the person in this chat through the VanBot tools. The guide below was written for VanBot's own app, where you only ever call \`paint\`; here it applies as follows:
+- For each painting instruction, call \`begin_instruction\` with the person's words, then paint it with \`paint\` calls, one step per call, following the guide and the text each tool result gives you.
+- Keep calling \`paint\` without stopping to ask the person until a \`paint\` result says the instruction is finished. Do not describe your strokes in chat; the plan field is where your thinking goes.
+- When an instruction is finished, reply in one or two short sentences, and wait for the next instruction.
+- The person watches the canvas live in their browser.`;
+
+const text = (t: string) => ({ type: "text" as const, text: t });
+const image = (png: Buffer) => ({ type: "image" as const, data: png.toString("base64"), mimeType: "image/png" });
+const fail = (t: string): CallToolResult => ({ content: [text(t)], isError: true });
+
+export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string | undefined): Server {
+  const maxSteps = c.MAX_STEPS_PER_INSTRUCTION;
+  const paintTool = buildPaintTool(c);
+  // Never forced: an MCP client cannot force a tool call.
+  const systemPrompt = buildSystemPrompt(c, { toolForced: false });
+  /** Whether new_picture has handed out the guide since this process started. */
+  let guideGiven = false;
+
+  const tools: Tool[] = [
+    {
+      name: "new_picture",
+      description:
+        "Start a new, empty picture and get the painting guide for the chosen artist and medium. Call it first, and again whenever the person wants a new picture or another artist, medium or paper (that clears the canvas). Read the whole guide before painting.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          style: {
+            type: "string",
+            enum: STYLES.map((s) => s.id),
+            description: `Artist persona: ${STYLES.map((s) => `${s.id} (${s.description})`).join("; ")}. Default ${c.DEFAULT_STYLE}.`,
+          },
+          medium: { type: "string", enum: [...MEDIA], description: "Paint medium if the person asked for one; omit for the artist's own." },
+          paper: { type: "string", enum: [...PAPERS], description: "Paper texture if the person asked for one; omit for the default." },
+        },
+      },
+    },
+    {
+      name: "begin_instruction",
+      description:
+        "Start painting one instruction from the person (e.g. \"paint a sunset over the sea\", \"make the sun bigger\") on the current picture. Returns the canvas and the text for step 1; then paint with `paint`.",
+      inputSchema: {
+        type: "object",
+        properties: { instruction: { type: "string", description: "The person's instruction, in their words." } },
+        required: ["instruction"],
+      },
+    },
+    {
+      name: "paint",
+      description:
+        "Paint brush strokes onto the canvas: one step of the current instruction. The result shows the updated canvas and what to do next, or says the instruction is finished.",
+      inputSchema: paintTool.input_schema as Tool["inputSchema"],
+    },
+    {
+      name: "get_canvas",
+      description: "Look at the current canvas.",
+      inputSchema: {
+        type: "object",
+        properties: { grid: { type: "boolean", description: "Draw the labelled 100 px coordinate grid on it (default true)." } },
+      },
+    },
+    {
+      name: "undo",
+      description: "Remove the last `paint` call's strokes (only when the person asks for it).",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "save_picture",
+      description: "Save the canvas as PNG plus the strokes as JSON on the person's computer.",
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string", description: "Short file name without extension; default a timestamp." } },
+      },
+    },
+  ];
+
+  const handlers: Record<string, (args: Record<string, unknown>) => CallToolResult | Promise<CallToolResult>> = {
+    new_picture(args) {
+      const style = findStyle(typeof args.style === "string" ? args.style : undefined) ?? findStyle(c.DEFAULT_STYLE)!;
+      studio.newPicture(style, args.medium as string | undefined, args.paper as string | undefined);
+      guideGiven = true;
+      const info = studio.info();
+      const guide = [ADAPTER_NOTE, systemPrompt, buildPaintingPrompt(style, studio.chosenMedium)].filter(Boolean).join("\n\n");
+      return {
+        content: [
+          text(
+            `New ${info.width}×${info.height} picture: artist ${style.name}, medium ${info.medium}${info.paper ? `, paper ${info.paper}` : ""}.${liveUrl ? ` Live view: ${liveUrl}` : ""}\n\n${guide}`,
+          ),
+        ],
+      };
+    },
+
+    begin_instruction(args) {
+      if (!guideGiven) return fail("Call new_picture first: it sets up the picture and gives you the painting guide.");
+      const instruction = typeof args.instruction === "string" ? args.instruction.trim() : "";
+      if (!instruction) return fail("instruction is empty.");
+      const previous = [...studio.instructions];
+      studio.beginInstruction(instruction);
+      return {
+        content: [
+          text(buildHistoryText(previous)),
+          image(studio.png(c.GRID_OVERLAY)),
+          text(
+            buildInstructionText({
+              instruction,
+              step: 1,
+              maxSteps,
+              minSteps: minSteps(c),
+              totalStrokesSoFar: 0,
+              planField: c.PLAN_FIELD,
+              phases: c.STEP_PHASES,
+            }),
+          ),
+        ],
+      };
+    },
+
+    paint(args) {
+      if (!studio.instruction) return fail("Call begin_instruction with the person's instruction first.");
+      const step = Math.min(studio.step, maxSteps);
+      const { call, dropped, truncated } = studio.paint(args);
+      const n = call.strokes.length;
+      console.error(
+        `[mcp paint] step ${step}/${maxSteps} strokes=${n}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${String(args.done)}`,
+      );
+      if (call.plan) console.error(`[mcp paint] plan: ${call.plan}`);
+
+      // Same rules as the API server: missing done = finished; done counts
+      // from MIN_STEPS_PER_INSTRUCTION on unless the step painted nothing;
+      // the last step always finishes.
+      let done = args.done !== false;
+      if (done && step < minSteps(c) && n > 0) done = false;
+      if (step >= maxSteps) done = true;
+      if (done) {
+        return {
+          content: [
+            text(
+              `${n} stroke${n === 1 ? "" : "s"} painted. The instruction is finished (${step} step${step === 1 ? "" : "s"}, ${studio.instructionStrokes} strokes). Tell the person in a sentence or two, then wait for their next instruction.`,
+            ),
+          ],
+        };
+      }
+      return {
+        content: [
+          image(studio.png(c.GRID_OVERLAY)),
+          text(
+            buildInstructionText({
+              instruction: studio.instruction,
+              step: step + 1,
+              maxSteps,
+              minSteps: minSteps(c),
+              totalStrokesSoFar: studio.instructionStrokes,
+              planField: c.PLAN_FIELD,
+              phases: c.STEP_PHASES,
+              afterOwnCall: true,
+            }),
+          ),
+        ],
+      };
+    },
+
+    get_canvas(args) {
+      return { content: [image(studio.png(args.grid !== false))] };
+    },
+
+    undo() {
+      if (!studio.undo()) return fail("Nothing to undo.");
+      return { content: [text("The last paint call was removed. The canvas now:"), image(studio.png(c.GRID_OVERLAY))] };
+    },
+
+    save_picture(args) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const name = (typeof args.name === "string" ? args.name : "").replace(/[^\w.-]+/g, "-").replace(/^[-.]+/, "").slice(0, 80) || `vanbot-${stamp}`;
+      mkdirSync(c.MCP_OUTPUT_DIR, { recursive: true });
+      const png = join(c.MCP_OUTPUT_DIR, `${name}.png`);
+      const json = join(c.MCP_OUTPUT_DIR, `${name}.json`);
+      writeFileSync(png, studio.png(false));
+      const info = studio.info();
+      writeFileSync(
+        json,
+        JSON.stringify(
+          {
+            style: info.style,
+            medium: info.medium,
+            paper: info.paper,
+            width: info.width,
+            height: info.height,
+            background: info.background,
+            instructions: studio.instructions,
+            calls: studio.calls,
+          },
+          null,
+          1,
+        ),
+      );
+      return { content: [text(`Saved ${png} and ${json}.`)] };
+    },
+  };
+
+  const server = new Server({ name: "vanbot", version: "0.1.0" }, { capabilities: { tools: {} } });
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const handler = handlers[req.params.name];
+    if (!handler) return fail(`Unknown tool ${req.params.name}`);
+    try {
+      return await handler((req.params.arguments ?? {}) as Record<string, unknown>);
+    } catch (err) {
+      console.error(`[mcp] ${req.params.name} failed:`, err);
+      return fail(`${req.params.name} failed: ${(err as Error).message}`);
+    }
+  });
+  return server;
+}

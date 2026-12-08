@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VanBot live</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="layout">
+      <section class="canvas-wrap">
+        <div class="canvas-stack"><canvas id="canvas"></canvas></div>
+      </section>
+      <aside class="panel">
+        <div class="panel-head">
+          <h1>VanBot live</h1>
+          <button type="button" id="download" title="Download the canvas as PNG">Download PNG</button>
+        </div>
+        <p class="hint">Claude paints here through the VanBot MCP tools. Give instructions in your Claude chat.</p>
+        <div id="status" class="status"></div>
+        <div id="settings" class="style-row picture-settings"><span class="settings-text"></span></div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <label class="style-row">Draw speed <select id="speed"></select></label>
+      </aside>
+    </main>
+    <script type="module" src="/src/live.ts"></script>
+  </body>
+</html>

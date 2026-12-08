@@ -1,0 +1,248 @@
+import { createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
+import {
+  createBrushRenderer,
+  fillBackground,
+  findStyle,
+  isMedium,
+  isPaper,
+  paintingMaterials,
+  sanitizeStroke,
+  type CanvasFactory,
+  type Context2DLike,
+  type Medium,
+  type Paper,
+  type SanitizedStroke,
+  type StylePersona,
+} from "@vanbot/shared";
+import type { ServerConfig } from "../config.js";
+
+const factory = ((w: number, h: number) => createCanvas(w, h)) as unknown as CanvasFactory;
+
+/** One `paint` call: its plan and the strokes that survived sanitizing. */
+export interface PaintCall {
+  plan?: string;
+  strokes: SanitizedStroke[];
+  /** Index into the picture's instructions of the one this call worked on (-1 = none). */
+  instruction: number;
+}
+
+/** What the live view and the tools need to know about the picture. */
+export interface StudioInfo {
+  width: number;
+  height: number;
+  background: string;
+  style: string;
+  styleName: string;
+  medium: Medium;
+  paper?: Paper;
+  /** All instructions of this picture, oldest first; the last is current. */
+  instructions: string[];
+  step: number;
+  calls: number;
+  strokes: number;
+}
+
+/** Listener for picture changes (the live view). */
+export type StudioEvent =
+  | { type: "reset"; info: StudioInfo; calls: PaintCall[] }
+  | { type: "call"; info: StudioInfo; call: PaintCall }
+  | { type: "info"; info: StudioInfo };
+
+/**
+ * The picture the MCP tools work on: materials, instructions, the paint calls
+ * so far and a Node canvas rendered with the real brush engine. One per MCP
+ * server process; not tied to any conversation.
+ */
+export class Studio {
+  readonly width: number;
+  readonly height: number;
+  readonly background: string;
+  private readonly canvas: Canvas;
+  private readonly ctx: SKRSContext2D;
+  private readonly renderer = createBrushRenderer(factory);
+  private readonly listeners = new Set<(e: StudioEvent) => void>();
+
+  style: StylePersona;
+  /** Medium the person chose; undefined = the artist's own. */
+  chosenMedium?: Medium;
+  /** Paper the person chose; undefined = PAPER_TEXTURE, else the artist's. */
+  chosenPaper?: Paper;
+  calls: PaintCall[] = [];
+  /** Instructions of this picture, oldest first; the last one is current. */
+  instructions: string[] = [];
+
+  constructor(private readonly c: ServerConfig) {
+    this.width = c.CANVAS_WIDTH;
+    this.height = c.CANVAS_HEIGHT;
+    this.background = c.BACKGROUND_COLOR.toLowerCase();
+    this.canvas = createCanvas(this.width, this.height);
+    this.ctx = this.canvas.getContext("2d");
+    this.style = findStyle(c.DEFAULT_STYLE)!;
+    this.redraw();
+  }
+
+  on(listener: (e: StudioEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(e: StudioEvent) {
+    for (const l of this.listeners) l(e);
+  }
+
+  get materials() {
+    return paintingMaterials(this.style, this.chosenMedium);
+  }
+
+  /** Paper for strokes that set none: chosen → PAPER_TEXTURE → the artist's. */
+  get paper(): Paper | undefined {
+    return this.chosenPaper ?? this.c.PAPER_TEXTURE ?? this.materials.paper;
+  }
+
+  get instruction(): string | undefined {
+    return this.instructions[this.instructions.length - 1];
+  }
+
+  /** The paint calls made for the current instruction. */
+  private get instructionCalls(): PaintCall[] {
+    const i = this.instructions.length - 1;
+    return i < 0 ? [] : this.calls.filter((k) => k.instruction === i);
+  }
+
+  /** The step the next paint call makes (1-based); 0 = no instruction yet. */
+  get step(): number {
+    return this.instructions.length === 0 ? 0 : this.instructionCalls.length + 1;
+  }
+
+  /** Strokes painted for the current instruction so far. */
+  get instructionStrokes(): number {
+    return this.instructionCalls.reduce((a, k) => a + k.strokes.length, 0);
+  }
+
+  info(): StudioInfo {
+    return {
+      width: this.width,
+      height: this.height,
+      background: this.background,
+      style: this.style.id,
+      styleName: this.style.name,
+      medium: this.materials.medium,
+      paper: this.paper,
+      instructions: [...this.instructions],
+      step: this.step,
+      calls: this.calls.length,
+      strokes: this.calls.reduce((a, k) => a + k.strokes.length, 0),
+    };
+  }
+
+  /** Start a new, empty picture with these materials. */
+  newPicture(style: StylePersona, medium?: string, paper?: string) {
+    this.style = style;
+    this.chosenMedium = isMedium(medium) ? medium : undefined;
+    this.chosenPaper = isPaper(paper) ? paper : undefined;
+    this.calls = [];
+    this.instructions = [];
+    this.redraw();
+    this.emit({ type: "reset", info: this.info(), calls: [] });
+  }
+
+  /** Start working on a new instruction for the current picture. */
+  beginInstruction(instruction: string) {
+    this.instructions.push(instruction);
+    this.emit({ type: "info", info: this.info() });
+  }
+
+  /**
+   * Sanitize and paint one call's strokes, the way the API server resolves
+   * effect defaults: stroke field → chosen medium → call medium → artist's.
+   */
+  paint(input: { plan?: unknown; medium?: unknown; strokes?: unknown }): { call: PaintCall; dropped: number; truncated: number } {
+    const callMedium = typeof input.medium === "string" ? input.medium.trim().toLowerCase() : undefined;
+    const m = this.materials;
+    const options = {
+      canvasWidth: this.width,
+      canvasHeight: this.height,
+      defaults: {
+        medium: this.chosenMedium ?? (isMedium(callMedium) ? callMedium : m.medium),
+        texture: m.texture,
+        paper: this.paper,
+      },
+    };
+    const raw = Array.isArray(input.strokes) ? input.strokes : [];
+    const strokes: SanitizedStroke[] = [];
+    let dropped = 0;
+    let truncated = 0;
+    for (const r of raw) {
+      const s = sanitizeStroke(r, options);
+      if (!s) dropped++;
+      else if (strokes.length >= this.c.MAX_STROKES_PER_STEP) truncated++;
+      else strokes.push(s);
+    }
+    const plan = typeof input.plan === "string" && input.plan.trim() ? input.plan.trim() : undefined;
+    const call: PaintCall = { plan, strokes, instruction: this.instructions.length - 1 };
+    this.calls.push(call);
+    // Each call is one step: paint from earlier calls has dried.
+    this.renderer.dry();
+    this.renderer.renderStrokes(this.ctx as unknown as Context2DLike, strokes);
+    this.emit({ type: "call", info: this.info(), call });
+    return { call, dropped, truncated };
+  }
+
+  /** Remove the last paint call. Returns false if there is none. */
+  undo(): boolean {
+    if (!this.calls.pop()) return false;
+    this.redraw();
+    this.emit({ type: "reset", info: this.info(), calls: this.calls });
+    return true;
+  }
+
+  /** Repaint the whole canvas from the calls (after undo or a new picture). */
+  private redraw() {
+    const ctx = this.ctx as unknown as Context2DLike;
+    this.renderer.dry();
+    fillBackground(ctx, this.background);
+    for (const call of this.calls) {
+      this.renderer.dry();
+      this.renderer.renderStrokes(ctx, call.strokes);
+    }
+  }
+
+  /** The canvas as PNG, optionally with the labelled grid Claude sees. */
+  png(withGrid: boolean): Buffer {
+    if (!withGrid) return this.canvas.toBuffer("image/png");
+    const copy = createCanvas(this.width, this.height);
+    const g = copy.getContext("2d");
+    g.drawImage(this.canvas, 0, 0);
+    drawGrid(g, this.width, this.height);
+    return copy.toBuffer("image/png");
+  }
+}
+
+/** The faint labelled 100 px grid; same look as the browser client's drawGridOverlay. */
+function drawGrid(ctx: SKRSContext2D, width: number, height: number, step = 100) {
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(128, 128, 128, 0.35)";
+  ctx.beginPath();
+  for (let x = step; x < width; x += step) {
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, height);
+  }
+  for (let y = step; y < height; y += step) {
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(width, y + 0.5);
+  }
+  ctx.stroke();
+  ctx.font = "11px sans-serif";
+  ctx.textBaseline = "top";
+  const label = (text: string, x: number, y: number) => {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = "rgba(90,90,90,0.75)";
+    ctx.fillText(text, x, y);
+  };
+  for (let x = step; x < width; x += step) label(String(x), x + 3, 3);
+  for (let y = step; y < height; y += step) label(String(y), 3, y + 3);
+  ctx.restore();
+}
