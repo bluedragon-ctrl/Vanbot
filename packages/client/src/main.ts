@@ -311,7 +311,10 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
     try {
       msg = ((await res.json()) as { error?: string }).error ?? msg;
     } catch {
-      /* not JSON */
+      // Not JSON: our server always answers errors with JSON, so a bare 502/504
+      // comes from the dev proxy when the API server isn't running.
+      if (res.status === 502 || res.status === 504)
+        msg = "the API server is not answering. Check the server output in the start.bat window and restart it.";
     }
     if (res.status === 401) showPasswordForm();
     throw new ApiError(`Error ${res.status}: ${msg}`, res.status);
