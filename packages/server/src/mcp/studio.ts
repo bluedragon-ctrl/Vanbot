@@ -38,6 +38,12 @@ export interface StudioInfo {
   /** All instructions of this picture, oldest first; the last is current. */
   instructions: string[];
   step: number;
+  /** Most steps an instruction gets. */
+  maxSteps: number;
+  /** The current instruction is finished: VanBot waits for the next one. */
+  finished: boolean;
+  /** When the picture last changed (ms since the epoch): new picture, instruction, paint call. */
+  since: number;
   calls: number;
   strokes: number;
 }
@@ -70,6 +76,10 @@ export class Studio {
   calls: PaintCall[] = [];
   /** Instructions of this picture, oldest first; the last one is current. */
   instructions: string[] = [];
+  /** The current instruction is finished (its last paint call said so). */
+  finished = false;
+  /** When the picture last changed, for the live view's "waiting for" timer. */
+  private since = Date.now();
 
   constructor(private readonly c: ServerConfig) {
     this.width = c.CANVAS_WIDTH;
@@ -130,6 +140,9 @@ export class Studio {
       paper: this.paper,
       instructions: [...this.instructions],
       step: this.step,
+      maxSteps: this.c.MAX_STEPS_PER_INSTRUCTION,
+      finished: this.finished,
+      since: this.since,
       calls: this.calls.length,
       strokes: this.calls.reduce((a, k) => a + k.strokes.length, 0),
     };
@@ -142,6 +155,8 @@ export class Studio {
     this.chosenPaper = isPaper(paper) ? paper : undefined;
     this.calls = [];
     this.instructions = [];
+    this.finished = false;
+    this.since = Date.now();
     this.redraw();
     this.emit({ type: "reset", info: this.info(), calls: [] });
   }
@@ -149,6 +164,8 @@ export class Studio {
   /** Start working on a new instruction for the current picture. */
   beginInstruction(instruction: string) {
     this.instructions.push(instruction);
+    this.finished = false;
+    this.since = Date.now();
     this.emit({ type: "info", info: this.info() });
   }
 
@@ -182,6 +199,7 @@ export class Studio {
     const plan = typeof input.plan === "string" && input.plan.trim() ? input.plan.trim() : undefined;
     const call: PaintCall = { plan, strokes, instruction: this.instructions.length - 1 };
     this.calls.push(call);
+    this.since = Date.now();
     // Each call is one step: paint from earlier calls has dried.
     this.renderer.dry();
     this.renderer.renderStrokes(this.ctx as unknown as Context2DLike, strokes);
@@ -190,9 +208,17 @@ export class Studio {
     return { call, dropped, truncated, warnings };
   }
 
+  /** Mark the current instruction finished (after its last paint call). */
+  finishInstruction() {
+    this.finished = true;
+    this.emit({ type: "info", info: this.info() });
+  }
+
   /** Remove the last paint call. Returns false if there is none. */
   undo(): boolean {
     if (!this.calls.pop()) return false;
+    this.finished = false;
+    this.since = Date.now();
     this.redraw();
     this.emit({ type: "reset", info: this.info(), calls: this.calls });
     return true;
