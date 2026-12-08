@@ -224,6 +224,7 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
       if (done && step < minSteps(c) && n > 0) done = false;
       if (step >= maxSteps) done = true;
       if (done) {
+        studio.finishInstruction();
         return {
           content: [
             text(

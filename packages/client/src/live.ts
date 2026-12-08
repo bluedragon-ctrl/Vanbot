@@ -21,6 +21,9 @@ interface StudioInfo {
   paper?: string;
   instructions: string[];
   step: number;
+  maxSteps: number;
+  finished: boolean;
+  since: number;
   calls: number;
   strokes: number;
 }
@@ -33,6 +36,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const canvas = $<HTMLCanvasElement>("canvas");
 const ctx = get2d(canvas);
 const statusEl = $<HTMLDivElement>("status");
+const phaseEl = $<HTMLDivElement>("phase");
 const settingsEl = $<HTMLDivElement>("settings").querySelector<HTMLSpanElement>(".settings-text")!;
 const messagesEl = $<HTMLDivElement>("messages");
 const speedSelect = $<HTMLSelectElement>("speed");
@@ -52,6 +56,11 @@ let calls: PaintCall[] = [];
 let generation = 0;
 /** Calls waiting to be animated, in order. */
 let queue: Promise<void> = Promise.resolve();
+/** Paint calls received but not yet fully drawn (the one drawing included). */
+let pending = 0;
+/** The call being drawn: its step and how many of its strokes are on the canvas. */
+let drawing: { step: number; done: number; total: number } | undefined;
+let connected = false;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -76,12 +85,35 @@ async function drawGradually(stroke: SanitizedStroke, ms: number, gen: number): 
   }
 }
 
+/** The step number of a call within its instruction (1-based). */
+function stepOf(call: PaintCall): number {
+  return calls.filter((k) => k.instruction === call.instruction).indexOf(call) + 1;
+}
+
 async function animateCall(call: PaintCall, gen: number) {
   if (gen !== generation) return;
+  drawing = { step: stepOf(call), done: 0, total: call.strokes.length };
+  showPhase();
+  try {
+    await drawCall(call, gen);
+  } finally {
+    if (gen === generation) {
+      pending = Math.max(0, pending - 1);
+      drawing = undefined;
+      showPhase();
+    }
+  }
+}
+
+async function drawCall(call: PaintCall, gen: number) {
   renderer.dry(); // one call = one step: earlier paint has dried
   let i = 0;
   for (const stroke of call.strokes) {
     if (gen !== generation) return;
+    if (drawing) {
+      drawing.done = i;
+      showPhase();
+    }
     const speed = drawSpeed();
     const ms = strokeDuration(speed, pathLength(stroke));
     if (ms > 0) {
@@ -100,6 +132,8 @@ async function animateCall(call: PaintCall, gen: number) {
 function redraw(all: PaintCall[]) {
   generation++;
   queue = Promise.resolve();
+  pending = 0;
+  drawing = undefined;
   if (!info) return;
   if (canvas.width !== info.width || canvas.height !== info.height) {
     canvas.width = info.width;
@@ -113,6 +147,50 @@ function redraw(all: PaintCall[]) {
     renderer.renderStrokes(ctx, call.strokes);
   }
 }
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/**
+ * What is happening now: drawing a step, Claude working on the next step
+ * (with how long it has been thinking), finished, or waiting for an instruction.
+ */
+function showPhase() {
+  let kind: "idle" | "working" | "drawing" | "finished";
+  let label: string;
+  let detail = "";
+  if (drawing) {
+    kind = "drawing";
+    label = `Drawing step ${drawing.step}`;
+    detail = `${drawing.done}/${drawing.total} strokes${pending > 1 ? ` · ${pending - 1} more queued` : ""}`;
+  } else if (!info || info.instructions.length === 0) {
+    kind = "idle";
+    label = connected ? "Waiting for an instruction in your Claude chat" : "Connecting…";
+  } else if (info.finished) {
+    kind = "finished";
+    label = "Finished · waiting for your next instruction";
+  } else {
+    kind = "working";
+    // maxSteps/since are missing from an MCP server started before they existed.
+    const max = info.maxSteps ?? 5;
+    label = `Claude is preparing step ${Math.min(info.step, max)} of up to ${max}…`;
+    detail = info.since ? clock(Date.now() - info.since) : "";
+  }
+  phaseEl.className = `phase ${kind}`;
+  const text = document.createElement("span");
+  text.textContent = label;
+  const extra = document.createElement("span");
+  extra.className = "phase-detail";
+  extra.textContent = detail;
+  phaseEl.replaceChildren(text, extra);
+  document.title = `${kind === "finished" ? "✓ " : kind === "idle" ? "" : "● "}VanBot live`;
+}
+// Keep the "thinking for" clock running.
+setInterval(() => {
+  if (!drawing && info && !info.finished && info.instructions.length) showPhase();
+}, 1000);
 
 function showInfo() {
   if (!info) return;
@@ -134,7 +212,8 @@ function showNotes() {
     const meta = document.createElement("span");
     meta.className = "meta";
     const n = group.reduce((a, k) => a + k.strokes.length, 0);
-    meta.textContent = `${group.length} step${group.length === 1 ? "" : "s"} · ${n} strokes`;
+    const state = idx === (info?.instructions.length ?? 0) - 1 ? (info?.finished ? " · finished" : " · in progress") : "";
+    meta.textContent = `${group.length} step${group.length === 1 ? "" : "s"} · ${n} strokes${state}`;
     msg.append(meta);
     messagesEl.append(msg);
     const plans = group.filter((k) => k.plan);
@@ -184,19 +263,26 @@ function handle(e: StudioEvent) {
     redraw(calls);
   } else if (e.type === "call") {
     calls.push(e.call);
+    pending++;
     const gen = generation;
     queue = queue.then(() => animateCall(e.call, gen));
   }
   showInfo();
   showNotes();
+  showPhase();
   statusEl.classList.remove("error");
   statusEl.textContent = `${info.calls} paint call${info.calls === 1 ? "" : "s"} · ${info.strokes} strokes on the canvas`;
 }
 
 function connect() {
   const source = new EventSource("/mcp-live/events");
+  source.onopen = () => {
+    connected = true;
+    showPhase();
+  };
   source.onmessage = (m) => handle(JSON.parse(m.data) as StudioEvent);
   source.onerror = () => {
+    connected = false;
     statusEl.classList.add("error");
     statusEl.textContent = "Not connected to the VanBot MCP server. Is it running in your Claude app? Retrying…";
   };
@@ -206,4 +292,5 @@ $<HTMLButtonElement>("download").addEventListener("click", () => {
   canvas.toBlob((blob) => blob && downloadBlob(blob, `vanbot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`), "image/png");
 });
 
+showPhase();
 connect();

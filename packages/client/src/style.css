@@ -107,6 +107,29 @@ textarea, input[type="text"], input[type="password"], select {
 .status { font-size: 0.85rem; color: var(--muted); min-height: 1.3em; }
 .status.error { color: var(--error); }
 
+/* Live view: what VanBot is doing right now */
+.phase {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  background: #eef2f7;
+  color: #3b4656;
+}
+.phase::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #9aa5b4; }
+.phase.working { background: #fff6e0; color: #6b4e00; }
+.phase.working::before { background: #e0a100; animation: phase-pulse 1.2s ease-in-out infinite; }
+.phase.drawing { background: #e7f0ff; color: #1f4f99; }
+.phase.drawing::before { background: #2f6fd6; animation: phase-pulse 0.6s ease-in-out infinite; }
+.phase.finished { background: #e6f6ea; color: #1d6b35; }
+.phase.finished::before { background: #2e9e4f; }
+.phase .phase-detail { font-weight: 400; opacity: 0.8; margin-left: auto; font-variant-numeric: tabular-nums; }
+@keyframes phase-pulse { 50% { opacity: 0.25; transform: scale(0.7); } }
+@media (prefers-reduced-motion: reduce) { .phase::before { animation: none !important; } }
+
 /* Chat page */
 .messages {
   flex: 1 1 auto;
