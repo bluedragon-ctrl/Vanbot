@@ -246,6 +246,21 @@ The artist decides what to paint and how it should look; the medium decides how 
   return sections.join("\n\n");
 }
 
+/** Most stroke notes listed in one step's text; the rest are counted. */
+export const MAX_STROKE_WARNINGS = 12;
+
+/**
+ * The notes from sanitizing a call's strokes (dropped, ignored or clamped
+ * input), as a short block for the tool result; "" when there are none.
+ */
+export function formatStrokeWarnings(warnings: readonly string[] | undefined): string {
+  if (!warnings?.length) return "";
+  const shown = warnings.slice(0, MAX_STROKE_WARNINGS).map((w) => `- ${w}`);
+  const more = warnings.length - shown.length;
+  if (more > 0) shown.push(`- … and ${more} more`);
+  return ["Problems with the strokes of your call above (fix the way you write them from now on):", ...shown].join("\n");
+}
+
 /**
  * The text that follows the canvas image of a step: in the first user message
  * of a conversation, or in the tool result that answers Claude's previous
@@ -267,6 +282,8 @@ export function buildInstructionText(args: {
   afterOwnCall?: boolean;
   /** That previous call was cut off at the output token limit. */
   cutOff?: boolean;
+  /** Notes from sanitizing that previous call's strokes (see formatStrokeWarnings). */
+  warnings?: string[];
 }): string {
   const { instruction, step, maxSteps, totalStrokesSoFar, planField, afterOwnCall, cutOff } = args;
   const minSteps = Math.min(args.minSteps ?? 1, maxSteps);
@@ -304,6 +321,8 @@ export function buildInstructionText(args: {
           "Your call above was cut off at the output token limit: only the strokes that arrived complete were painted, so its last strokes are missing. Use fewer, larger strokes from now on.",
         );
       }
+      const notes = formatStrokeWarnings(args.warnings);
+      if (notes) lines.push(notes);
     } else {
       lines.push(`Current instruction (continuing): ${instruction}`);
       lines.push("");

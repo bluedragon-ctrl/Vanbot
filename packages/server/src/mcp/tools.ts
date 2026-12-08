@@ -5,7 +5,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, typ
 import { findStyle, MEDIA, PAPERS, STYLES } from "@vanbot/shared";
 import type { ServerConfig } from "../config.js";
 import { buildPaintTool } from "../paint-tool.js";
-import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, minSteps } from "../prompt.js";
+import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, formatStrokeWarnings, minSteps } from "../prompt.js";
 import type { Studio } from "./studio.js";
 
 /** Read before the VanBot guide: how the API-oriented prompt maps onto these tools. */
@@ -130,12 +130,13 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
     paint(args) {
       if (!studio.instruction) return fail("Call begin_instruction with the person's instruction first.");
       const step = Math.min(studio.step, maxSteps);
-      const { call, dropped, truncated } = studio.paint(args);
+      const { call, dropped, truncated, warnings } = studio.paint(args);
       const n = call.strokes.length;
       console.error(
         `[mcp paint] step ${step}/${maxSteps} strokes=${n}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${String(args.done)}`,
       );
       if (call.plan) console.error(`[mcp paint] plan: ${call.plan}`);
+      if (warnings.length) console.error(`[mcp paint] stroke notes:\n  ${warnings.join("\n  ")}`);
 
       // Same rules as the API server: missing done = finished; done counts
       // from MIN_STEPS_PER_INSTRUCTION on unless the step painted nothing;
@@ -147,7 +148,12 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
         return {
           content: [
             text(
-              `${n} stroke${n === 1 ? "" : "s"} painted. The instruction is finished (${step} step${step === 1 ? "" : "s"}, ${studio.instructionStrokes} strokes). Tell the person in a sentence or two, then wait for their next instruction.`,
+              [
+                `${n} stroke${n === 1 ? "" : "s"} painted. The instruction is finished (${step} step${step === 1 ? "" : "s"}, ${studio.instructionStrokes} strokes). Tell the person in a sentence or two, then wait for their next instruction.`,
+                formatStrokeWarnings(warnings),
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
             ),
           ],
         };
@@ -165,6 +171,7 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
               planField: c.PLAN_FIELD,
               phases: c.STEP_PHASES,
               afterOwnCall: true,
+              warnings,
             }),
           ),
         ],

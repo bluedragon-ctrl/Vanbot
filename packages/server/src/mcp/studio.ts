@@ -156,7 +156,7 @@ export class Studio {
    * Sanitize and paint one call's strokes, the way the API server resolves
    * effect defaults: stroke field → chosen medium → call medium → artist's.
    */
-  paint(input: { plan?: unknown; medium?: unknown; strokes?: unknown }): { call: PaintCall; dropped: number; truncated: number } {
+  paint(input: { plan?: unknown; medium?: unknown; strokes?: unknown }): { call: PaintCall; dropped: number; truncated: number; warnings: string[] } {
     const callMedium = typeof input.medium === "string" ? input.medium.trim().toLowerCase() : undefined;
     const m = this.materials;
     const options = {
@@ -172,8 +172,9 @@ export class Studio {
     const strokes: SanitizedStroke[] = [];
     let dropped = 0;
     let truncated = 0;
-    for (const r of raw) {
-      const s = sanitizeStroke(r, options);
+    const warnings: string[] = [];
+    for (const [i, r] of raw.entries()) {
+      const s = sanitizeStroke(r, options, (m) => warnings.push(`stroke ${i + 1}: ${m}`));
       if (!s) dropped++;
       else if (strokes.length >= this.c.MAX_STROKES_PER_STEP) truncated++;
       else strokes.push(s);
@@ -185,7 +186,8 @@ export class Studio {
     this.renderer.dry();
     this.renderer.renderStrokes(this.ctx as unknown as Context2DLike, strokes);
     this.emit({ type: "call", info: this.info(), call });
-    return { call, dropped, truncated };
+    if (truncated) warnings.push(`${truncated} stroke${truncated > 1 ? "s" : ""} past the limit of ${this.c.MAX_STROKES_PER_STEP} per call ignored`);
+    return { call, dropped, truncated, warnings };
   }
 
   /** Remove the last paint call. Returns false if there is none. */
