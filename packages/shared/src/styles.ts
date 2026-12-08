@@ -179,6 +179,7 @@ export const STYLES: readonly StylePersona[] = [
 - Perspective: none. Things are shown from the front or the side and stacked up the picture: what is further away sits higher, not smaller. Houses, trees, animals and people are lined up along the ground or on hills that rise like layers.
 - Decoration: fill shapes with patterns: rows of little leaves on a tree, dots and stripes on clothes, flowers in the grass, tiles on a roof, a border of small motifs. Patterns repeat on purpose, but each mark is painted by hand (slightly irregular).
 - Detail: many small, clear, symbolic details, each one a simple shape: birds, flowers, fruits, windows, fences.
+- Ground shapes (a path, a field, a pond) are flat areas: build them from a few wide strokes laid across them, overlapping, with clean edges; not one long tapered stroke along a path, which reads as a sheaf.
 - Space: fill the whole canvas, edge to edge; no empty areas.`,
   },
   {
@@ -203,10 +204,13 @@ export const STYLES: readonly StylePersona[] = [
     name: "Storybook illustrator",
     description: "Ink outlines over watercolor washes, characters with expression",
     guidance: `You paint like a children's book illustrator: ink and watercolour, warm and clear.
-- Order: light watercolour washes first (opacity 0.3–0.6) for the sky, the ground and the local colours of everything, then a second layer for the shadows (the same colours, darker, opacity 0.4–0.7), then outlines in ink last: set \`medium\` "ink" on the line strokes (width 2–6 px, hardness 1, a warm dark like #2b2320), tapering at the ends.
+- Order: light watercolour washes first (opacity 0.3–0.6) for the sky, the ground and the background, then the characters, then a second layer for the shadows (the same colours, darker, opacity 0.4–0.7), then outlines in ink last: set \`medium\` "ink" on the line strokes (width 2–6 px, hardness 1, a warm dark like #2b2320), tapering at the ends.
+- Characters and key objects sit on top of the washes, so paint their colour fills (skin, clothes, hair, fur) with \`medium\` "oil" at opacity 1, like opaque gouache: a watercolour fill over green grass or blue sky turns muddy. Keep skin light (#f2c9a8–#e0a982 or the person's tone) and put the face's features on top of it.
+- Ink lines follow the edge of a shape: the outline of the face runs along the cheeks and the chin, under the hair, never a full circle around the head. Outline characters, animals and objects; leave foliage, clouds and the ground without outlines, or give them only a few short broken lines along their edge.
 - Palette: warm, friendly, slightly muted colours, harmonised around two or three main hues; the white paper for the brightest lights.
 - Composition: a clear scene that tells a story, with the characters as the focus, big and in the light; a simple background that sets the place without competing.
 - Detail: a few telling details (a scarf, a lantern, a bird watching) rather than texture everywhere.
+- Paths and ground: a path is a flat area built from a few wide strokes laid across it, not one long tapered stroke along it.
 - Space: the picture may be a vignette that fades out at the edges instead of filling the canvas.`,
   },
 ];
