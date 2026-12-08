@@ -118,7 +118,7 @@ export interface BrushRenderer {
   /** Render several strokes in order. */
   renderStrokes(ctx: Context2DLike, strokes: Iterable<SanitizedStroke>): void;
   /**
-   * Let all paint dry. Watercolor (and `wet`) strokes leave the paper wet
+   * Let all paint dry, on every canvas this renderer paints (each has its own wet paper). Watercolor (and `wet`) strokes leave the paper wet
    * until this is called; `wet` strokes bleed into wet paint. Call it at the
    * start of every step (one `paint` call) and whenever the canvas is
    * replaced (undo, clear, load), so replays match the original.
@@ -142,27 +142,37 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
       effectStamps(s, P, seed, b),
     );
 
-  // Wetness of the current step, sized to the canvas being painted.
-  let wet: WetMap | null = null;
-  // Wet map version right after the last dry(); unchanged = the paper is still dry.
-  let driedAt = 0;
+  // Wetness of the current step, one map per target canvas (painting on two
+  // canvases must not bleed wet paint from one into the other). dry() bumps
+  // `dryGen`; a map from an older generation is dried lazily when next used.
+  const wetMaps = new WeakMap<object, WetMap & { gen: number }>();
+  let dryGen = 0;
+  // Whether any stroke left paint wet since the last dry() (else dry() is a no-op).
+  let wetSinceDry = false;
   const wetFor = (ctx: Context2DLike): WetMap => {
-    const { width, height } = ctx.canvas;
-    if (!wet || wet.width !== width || wet.height !== height) {
-      wet = { width, height, data: new Uint8Array(width * height), version: 0 };
-      driedAt = 0; // a new map is dry
+    const canvas = ctx.canvas;
+    const { width, height } = canvas;
+    let m = wetMaps.get(canvas);
+    if (!m || m.width !== width || m.height !== height) {
+      m = { width, height, data: new Uint8Array(width * height), version: 0, gen: dryGen };
+      wetMaps.set(canvas, m);
+    } else if (m.gen !== dryGen) {
+      m.data.fill(0);
+      m.version = (m.version ?? 0) + 1;
+      m.gen = dryGen;
     }
-    return wet;
+    return m;
   };
 
-  // Animation cache of the stroke being drawn gradually (one at a time).
-  let revealSlot: { stroke: SanitizedStroke; W: number; H: number; version: number; cache: RevealCache } | null = null;
-  const reveal = (stroke: SanitizedStroke, W: number, H: number, create: boolean): RevealCache | undefined => {
-    const version = wet?.version ?? 0;
+  // Animation cache of the stroke being drawn gradually (one at a time), for
+  // one canvas and wet map version.
+  let revealSlot: { stroke: SanitizedStroke; canvas: object; W: number; H: number; version: number; cache: RevealCache } | null = null;
+  const reveal = (canvas: object, wet: WetMap, stroke: SanitizedStroke, W: number, H: number, create: boolean): RevealCache | undefined => {
+    const version = wet.version ?? 0;
     const r = revealSlot;
-    if (r && r.stroke === stroke && r.W === W && r.H === H && r.version === version) return r.cache;
+    if (r && r.stroke === stroke && r.canvas === canvas && r.W === W && r.H === H && r.version === version) return r.cache;
     if (!create) return undefined;
-    revealSlot = { stroke, W, H, version, cache: {} };
+    revealSlot = { stroke, canvas, W, H, version, cache: {} };
     return revealSlot.cache;
   };
 
@@ -179,7 +189,18 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
       const maxW = Math.max(stroke.width, stroke.widthEnd);
       const scale = maskScale(stroke);
       const tip = getTip(stroke, Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW / scale))));
-      renderTexturedStroke(ctx, stroke, progress, { factory, tip, scale, bristles, stamps: effStamps, wet: wetFor(ctx), reveal });
+      const wet = wetFor(ctx);
+      const before = wet.version;
+      renderTexturedStroke(ctx, stroke, progress, {
+        factory,
+        tip,
+        scale,
+        bristles,
+        stamps: effStamps,
+        wet,
+        reveal: (st, W, H, create) => reveal(ctx.canvas, wet, st, W, H, create),
+      });
+      if (wet.version !== before) wetSinceDry = true;
       return;
     }
     const allStamps = computeStamps(stroke);
@@ -241,10 +262,9 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     dry() {
       // Nothing was painted wet since the last dry: keep the animation cache
       // (it is still valid), so frame-by-frame `renderStroke` + `dry` stays cheap.
-      if (!wet || (wet.version ?? 0) === driedAt) return;
-      wet.data.fill(0);
-      wet.version = (wet.version ?? 0) + 1;
-      driedAt = wet.version;
+      if (!wetSinceDry) return;
+      wetSinceDry = false;
+      dryGen++;
       revealSlot = null;
     },
     getTip,
