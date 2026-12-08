@@ -123,6 +123,20 @@ textarea, input[type="text"], input[type="password"], select {
 }
 .message.undone { opacity: 0.4; text-decoration: line-through; }
 .message .meta { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
+/* Claude's plan and review for an instruction, left of the person's message */
+.notes {
+  align-self: flex-start;
+  max-width: 95%;
+  background: #f7f5ef;
+  border: 1px solid #e6e0d0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  color: #4a4636;
+}
+.notes summary { cursor: pointer; color: var(--muted); font-size: 0.8rem; user-select: none; }
+.notes p { margin: 6px 0 2px; white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
+.notes .step { display: block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .empty { color: var(--muted); font-size: 0.9rem; text-align: center; margin: auto 0; }
 
 .composer { display: flex; gap: 8px; }

@@ -5,6 +5,7 @@ import {
   isPaper,
   JsonObjectScanner,
   sanitizeStroke,
+  type PaintStreamItem,
   type PaintUsage,
   type SanitizedStroke,
   type StepTurn,
@@ -180,12 +181,12 @@ export function createPainter(c: ServerConfig) {
   );
 
   /**
-   * Paint one step. Yields each stroke (sanitized) as soon as Claude has
-   * written it completely, then returns the step's result. Errors before the
-   * first stroke throw from the first `next()`, so the caller can still
-   * answer with a plain HTTP error.
+   * Paint one step. Yields the plan and each stroke (sanitized) as soon as
+   * Claude has written it completely, then returns the step's result. Errors
+   * before the first item throw from the first `next()`, so the caller can
+   * still answer with a plain HTTP error.
    */
-  async function* paint(args: PaintArgs, signal?: AbortSignal): AsyncGenerator<SanitizedStroke, PaintResult, void> {
+  async function* paint(args: PaintArgs, signal?: AbortSignal): AsyncGenerator<PaintStreamItem, PaintResult, void> {
     const step = Math.min(args.step, c.MAX_STEPS_PER_INSTRUCTION);
     const messages = buildMessages(args, c);
 
@@ -246,6 +247,7 @@ export function createPainter(c: ServerConfig) {
     const stream = client.messages.stream(params, { signal });
     const scanner = new JsonObjectScanner("strokes");
     let toolIndex = -1;
+    let planSent = false;
     let message: Anthropic.Message | undefined;
     try {
       for await (const event of stream) {
@@ -255,11 +257,15 @@ export function createPainter(c: ServerConfig) {
           for (const ev of scanner.push(event.delta.partial_json)) {
             if (ev.type === "field") {
               if (ev.key === "medium" && typeof ev.value === "string") callMedium = ev.value.trim().toLowerCase();
+              else if (ev.key === "plan" && typeof ev.value === "string" && ev.value.trim()) {
+                planSent = true;
+                yield { type: "plan", plan: ev.value.trim() };
+              }
             } else if (ev.type === "invalidItem") {
               dropped++;
             } else {
               const stroke = accept(ev.value);
-              if (stroke) yield stroke;
+              if (stroke) yield { type: "stroke", stroke };
             }
           }
         }
@@ -296,13 +302,16 @@ export function createPainter(c: ServerConfig) {
     }
 
     const input = (toolUse.input ?? {}) as { plan?: unknown; medium?: unknown; strokes?: unknown; done?: unknown };
-    if (typeof input.plan === "string" && input.plan.trim()) console.log(`${tag} plan: ${input.plan.trim()}`);
+    const plan = typeof input.plan === "string" ? input.plan.trim() : "";
+    if (plan) console.log(`${tag} plan: ${plan}`);
+    // Not streamed (no input deltas were streamed): send it now.
+    if (plan && !planSent) yield { type: "plan", plan };
     if (scanner.length === 0 && Array.isArray(input.strokes)) {
       // No input deltas were streamed (not expected): use the final input.
       if (typeof input.medium === "string") callMedium = input.medium.trim().toLowerCase();
       for (const raw of input.strokes) {
         const stroke = accept(raw);
-        if (stroke) yield stroke;
+        if (stroke) yield { type: "stroke", stroke };
       }
     }
 
@@ -324,12 +333,14 @@ export function createPainter(c: ServerConfig) {
 }
 
 /** Run a whole step and collect its strokes (for scripts). */
-export async function collectPaint(run: AsyncGenerator<SanitizedStroke, PaintResult, void>) {
+export async function collectPaint(run: AsyncGenerator<PaintStreamItem, PaintResult, void>) {
   const strokes: SanitizedStroke[] = [];
+  let plan: string | undefined;
   for (;;) {
     const r = await run.next();
-    if (r.done) return { ...r.value, strokes };
-    strokes.push(r.value);
+    if (r.done) return { ...r.value, strokes, plan };
+    if (r.value.type === "stroke") strokes.push(r.value.stroke);
+    else plan = r.value.plan;
   }
 }
 

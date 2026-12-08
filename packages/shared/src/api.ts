@@ -65,10 +65,12 @@ export interface PaintUsage {
 
 /**
  * `POST /api/paint` answers with newline-delimited JSON (one event per line):
- * strokes as Claude writes them, then one `end` or `error` event.
+ * Claude's plan and strokes as it writes them, then one `end` or `error` event.
  */
 export type PaintEvent =
   | { type: "stroke"; stroke: SanitizedStroke }
+  /** Claude's plan for this step (after step 1 it starts with its review of the canvas), once complete. Usually before the strokes. */
+  | { type: "plan"; plan: string }
   | {
       type: "end";
       done: boolean;
@@ -77,6 +79,9 @@ export type PaintEvent =
       turn?: { assistant: Record<string, unknown>[]; cutOff: boolean };
     }
   | { type: "error"; error: string; status: number };
+
+/** What a paint step yields while it streams: its plan and its strokes. */
+export type PaintStreamItem = Extract<PaintEvent, { type: "stroke" | "plan" }>;
 
 export interface ApiError {
   error: string;

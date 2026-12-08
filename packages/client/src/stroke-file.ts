@@ -9,6 +9,15 @@ export interface InstructionRecord {
   medium?: string;
   paper?: string;
   steps: SanitizedStroke[][];
+  /** The painter's plan (and, after step 1, review) for each step that wrote one. */
+  plans?: StepPlan[];
+}
+
+/** The plan Claude wrote for one step of an instruction. */
+export interface StepPlan {
+  /** 1-based step number. */
+  step: number;
+  text: string;
 }
 
 /** Format of "Save strokes" files. */
@@ -21,7 +30,15 @@ export interface StrokeLogFile {
 
 export interface ParsedStrokeFile {
   /** Instructions if the file is a full log, otherwise a single unnamed one. */
-  instructions: { instruction: string; style?: string; medium?: string; paper?: string; strokes: unknown[]; steps: unknown[][] }[];
+  instructions: {
+    instruction: string;
+    style?: string;
+    medium?: string;
+    paper?: string;
+    strokes: unknown[];
+    steps: unknown[][];
+    plans?: StepPlan[];
+  }[];
   background?: string;
 }
 
@@ -45,6 +62,7 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
             paper?: unknown;
             steps?: unknown;
             strokes?: unknown;
+            plans?: unknown;
           };
           const rawSteps = Array.isArray(r.steps) ? r.steps.filter((s): s is unknown[] => Array.isArray(s)) : [];
           const strokes = Array.isArray(r.strokes) ? r.strokes : rawSteps.flat();
@@ -55,6 +73,7 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
             paper: typeof r.paper === "string" ? r.paper : undefined,
             strokes,
             steps: Array.isArray(r.strokes) ? [r.strokes] : rawSteps,
+            plans: parsePlans(r.plans),
           };
         }),
       };
@@ -62,4 +81,16 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
     if (Array.isArray(o.strokes)) return { instructions: [{ instruction: "", strokes: o.strokes, steps: [o.strokes] }] };
   }
   throw new Error("Unrecognized stroke file: expected an array of strokes or a VanBot stroke log");
+}
+
+/** Plans from a saved log; anything malformed is skipped. */
+function parsePlans(raw: unknown): StepPlan[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const plans = raw.flatMap((p) => {
+    const o = (p ?? {}) as { step?: unknown; text?: unknown };
+    return typeof o.text === "string" && o.text.trim() && Number.isInteger(o.step) && (o.step as number) >= 1
+      ? [{ step: o.step as number, text: o.text }]
+      : [];
+  });
+  return plans.length ? plans : undefined;
 }
