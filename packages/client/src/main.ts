@@ -18,6 +18,7 @@ import {
   type SanitizedStroke,
   type StepTurn,
 } from "@vanbot/shared";
+import { showArtistInfo } from "./artist-info.js";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG } from "./config.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration, type DrawSpeed } from "./speed.js";
@@ -829,6 +830,15 @@ function showStyleHint() {
   const source = config.paperTexture ? "Server" : chosen && chosen !== style?.defaultMedium ? "Medium" : "Artist";
   paperSelect.options[0].text = `${source} (${paper})`;
 }
+$<HTMLButtonElement>("artistInfo").addEventListener("click", () => {
+  const style = findStyle(styleSelect.value);
+  if (!style) return;
+  showArtistInfo($<HTMLDialogElement>("artistDialog"), style, {
+    medium: isMedium(mediumSelect.value) ? mediumSelect.value : undefined,
+    paper: isPaper(paperSelect.value) ? paperSelect.value : undefined,
+    serverPaper: isPaper(config.paperTexture) ? config.paperTexture : undefined,
+  });
+});
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
   showStyleHint();
