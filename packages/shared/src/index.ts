@@ -1,14 +1,6 @@
-export * from "./schema.js";
-export * from "./sanitize.js";
-export * from "./sampling.js";
-export * from "./brush.js";
-export type * from "./canvas-types.js";
+// The painting engine lives in @vanbot/paint; re-exported so the app can keep importing from @vanbot/shared.
+export * from "@vanbot/paint";
 export * from "./api.js";
 export * from "./styles.js";
 export * from "./figures.js";
-export * from "./media.js";
-export * from "./paper.js";
-export * from "./noise.js";
-export * from "./effects.js";
-export * from "./mask.js";
 export * from "./json-stream.js";

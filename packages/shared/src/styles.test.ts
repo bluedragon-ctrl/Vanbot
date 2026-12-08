@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIGURE_APPROACHES, FIGURE_GUIDANCE } from "./figures.js";
-import { MEDIA } from "./media.js";
+import { MEDIA } from "@vanbot/paint";
 import { STYLES, DEFAULT_STYLE_ID, findStyle } from "./styles.js";
 
 describe("artists (style personas)", () => {

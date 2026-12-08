@@ -1,0 +1,28 @@
+{
+  "name": "@vanbot/paint",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Brush and paper rendering engine: stroke schema, sanitizing, Bézier sampling, media effects and paper textures. No DOM globals; works with any 2D canvas.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "bezier-js": "^6.1.4",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "vitest": "^4.0.0",
+    "@napi-rs/canvas": "^1.2.1"
+  }
+}
