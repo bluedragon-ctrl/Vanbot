@@ -23,4 +23,5 @@ const res = await collectPaint(
   process.exit(1);
 });
 console.log(`\n${res.strokes.length} strokes (streamed), done=${res.done}, usage=${JSON.stringify(res.usage)}, ${Date.now() - t0} ms`);
+if (res.plan) console.log("plan:", res.plan);
 console.log("first strokes:", JSON.stringify(res.strokes.slice(0, 3)));

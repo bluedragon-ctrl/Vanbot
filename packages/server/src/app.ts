@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { relative } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { PaintRequestSchema, type ApiError, type PaintEvent, type SanitizedStroke } from "@vanbot/shared";
+import { PaintRequestSchema, type ApiError, type PaintEvent, type PaintStreamItem } from "@vanbot/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { stream } from "hono/streaming";
@@ -73,8 +73,8 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
         abort.signal,
       );
 
-      // Errors before the first stroke still get a plain HTTP status.
-      let next: IteratorResult<SanitizedStroke, PaintResult>;
+      // Errors before the first item still get a plain HTTP status.
+      let next: IteratorResult<PaintStreamItem, PaintResult>;
       try {
         next = await run.next();
       } catch (err) {
@@ -84,7 +84,7 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
         return ctx.json<ApiError>({ error: e.message }, e.status as any);
       }
 
-      // Then newline-delimited JSON: each stroke as Claude writes it, then the end.
+      // Then newline-delimited JSON: the plan and each stroke as Claude writes them, then the end.
       ctx.header("content-type", "application/x-ndjson; charset=utf-8");
       ctx.header("cache-control", "no-store");
       ctx.header("x-accel-buffering", "no"); // ask reverse proxies not to buffer
@@ -93,7 +93,7 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
         const send = (ev: PaintEvent) => out.write(JSON.stringify(ev) + "\n");
         try {
           while (!next.done) {
-            await send({ type: "stroke", stroke: next.value });
+            await send(next.value);
             next = await run.next();
           }
           const { done, usage, turn } = next.value;

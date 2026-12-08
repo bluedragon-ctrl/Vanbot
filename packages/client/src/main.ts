@@ -153,6 +153,34 @@ function updateChangeNote() {
     "unless you ask to repaint it. To redo the whole picture this way, use Repaint in this style.";
 }
 
+/** Open/closed state of each instruction's notes the person toggled; untoggled, only the latest is open. */
+const notesOpen = new WeakMap<InstructionRecord, boolean>();
+
+/** Claude's plan and review for each step of one instruction, collapsible. */
+function renderNotes(rec: InstructionRecord, latest: boolean): HTMLElement {
+  const plans = rec.plans ?? [];
+  const details = document.createElement("details");
+  details.className = "notes";
+  details.open = notesOpen.get(rec) ?? latest;
+  details.addEventListener("toggle", () => notesOpen.set(rec, details.open));
+  const summary = document.createElement("summary");
+  summary.textContent = `Painter's notes${plans.length > 1 ? ` · ${plans.length} steps` : ""}`;
+  details.append(summary);
+  const multi = rec.steps.length > 1 || plans.some((p) => p.step > 1);
+  for (const p of plans) {
+    const para = document.createElement("p");
+    if (multi) {
+      const label = document.createElement("span");
+      label.className = "step";
+      label.textContent = p.step === 1 ? "Plan" : `Step ${p.step} · review`;
+      para.append(label);
+    }
+    para.append(p.text);
+    details.append(para);
+  }
+  return details;
+}
+
 function renderMessages() {
   messagesEl.replaceChildren();
   if (history.length === 0) {
@@ -173,6 +201,7 @@ function renderMessages() {
     meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}${styleName}`;
     div.append(meta);
     messagesEl.append(div);
+    if (rec.plans?.length) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
   }
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
@@ -375,9 +404,15 @@ type PaintEnd = Extract<PaintEvent, { type: "end" }>;
 
 /**
  * One paint step: POST /api/paint and read its newline-delimited JSON events.
- * Calls `onStroke` for each stroke as it arrives; resolves with the end event.
+ * Calls `onStroke` for each stroke and `onPlan` for Claude's plan as they
+ * arrive; resolves with the end event.
  */
-async function paintStep(body: PaintRequest, signal: AbortSignal, onStroke: (stroke: unknown) => void): Promise<PaintEnd> {
+async function paintStep(
+  body: PaintRequest,
+  signal: AbortSignal,
+  onStroke: (stroke: unknown) => void,
+  onPlan: (plan: string) => void,
+): Promise<PaintEnd> {
   const res = await request("/api/paint", { method: "POST", body: JSON.stringify(body), signal });
   if (!res.body) throw new ApiError("The server sent no response body.", 0);
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -400,6 +435,7 @@ async function paintStep(body: PaintRequest, signal: AbortSignal, onStroke: (str
         if (!line) continue;
         const ev = JSON.parse(line) as PaintEvent;
         if (ev.type === "stroke") onStroke(ev.stroke);
+        else if (ev.type === "plan") onPlan(ev.plan);
         else if (ev.type === "end") return ev;
         else if (ev.type === "error") throw new ApiError(`Error ${ev.status}: ${ev.error}`, ev.status);
       }
@@ -480,6 +516,9 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
         if (!stroke || received >= config.maxStrokesPerStep) return;
         received++;
         queue.push(stroke);
+      }, (plan) => {
+        (record.plans ??= []).push({ step, text: plan });
+        renderMessages();
       }).finally(() => queue.close());
       const stepStrokes: SanitizedStroke[] = [];
       record.steps.push(stepStrokes);
@@ -693,7 +732,14 @@ loadFile.addEventListener("change", async () => {
   let total = 0;
   let dropped = 0;
   for (const item of parsed.instructions) {
-    const rec: InstructionRecord = { instruction: item.instruction, style: item.style, medium: item.medium, paper: item.paper, steps: [] };
+    const rec: InstructionRecord = {
+      instruction: item.instruction,
+      style: item.style,
+      medium: item.medium,
+      paper: item.paper,
+      steps: [],
+      plans: item.plans,
+    };
     history.push(rec);
     renderMessages();
     setStatus(`Replaying ${file.name}…`);

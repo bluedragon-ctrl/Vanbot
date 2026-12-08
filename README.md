@@ -71,7 +71,7 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `MAX_OUTPUT_TOKENS` | `16000` | `max_tokens` per call. |
 | `GRID_OVERLAY` | `true` | Draw a faint labelled 100 px grid on the image sent to Claude (never on the visible canvas). |
 | `THINKING_BUDGET` | `0` | `0` = thinking off. `> 0` turns thinking on (see Design notes). |
-| `PLAN_FIELD` | `true` | Adds a hidden `plan` field to the tool call; it is logged on the server and never sent to the browser. |
+| `PLAN_FIELD` | `true` | Adds a `plan` field to the tool call (composition plan; in later steps the review of the canvas). It is logged on the server and streamed to the browser, which shows it under each instruction as the painter's notes and keeps it in saved stroke files. |
 | `ANIMATION_MS_PER_STROKE` | `25` | Delay between strokes at the "Fast" draw speed (the default). |
 | `DEFAULT_STYLE` | `classic` | Style persona preselected in the UI (see Style personas). |
 | `PAPER_TEXTURE` | | Paper for every textured stroke: `smooth`, `cold` or `rough`. Empty = per style persona (see Paint media). The Paper menu in the app overrides it. |

@@ -56,7 +56,7 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
   if (c.PLAN_FIELD) {
     properties.plan = {
       type: "string",
-      description: "Short composition plan for this call with rough coordinates; in later steps, first the review of the canvas and the fixes. Not shown to the user.",
+      description: "Short composition plan for this call with rough coordinates; in later steps, first the review of the canvas and the fixes.",
     };
   }
   properties.medium = {
