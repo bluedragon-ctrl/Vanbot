@@ -2,6 +2,8 @@
 rem Vanbot: start the app on this computer for testing (Windows).
 rem   start.bat        API server and client, opens the app
 rem   start.bat test   same, but opens the brush test page (works without an API key)
+rem   start.bat live   only opens the live view of the VanBot MCP server the Claude app runs
+rem Without "live" the live view also opens, if the MCP server is running.
 rem Stop with Ctrl+C in this window (answer Y), or just close the window.
 setlocal
 cd /d "%~dp0"
@@ -18,6 +20,13 @@ if errorlevel 1 (
   for /f "delims=" %%v in ('node -v') do echo Node %%v is too old: Vanbot needs Node 20 or newer. Get it from https://nodejs.org/
   pause
   exit /b 1
+)
+
+rem "start.bat live": only open the live view of the running MCP server.
+if /i "%~1"=="live" (
+  call :open_live
+  if errorlevel 1 pause
+  exit /b 0
 )
 
 rem Install dependencies on the first run, and again whenever package-lock.json
@@ -49,5 +58,18 @@ if /i "%~1"=="test" set "PAGE=/test.html"
 echo Starting Vanbot: the app opens at http://localhost:5173%PAGE% in a few seconds.
 rem Open the browser once the dev server has had time to start.
 start "" /b cmd /c "ping -n 7 127.0.0.1 >nul & start "" http://localhost:5173%PAGE%"
+rem Also open the live view if the Claude app is running the VanBot MCP server.
+call :open_live
 call npm run dev
 endlocal
+exit /b
+
+rem Opens the MCP server's live view (its port is read from .vanbot-live.json).
+rem Sets errorlevel 1 if none is running; tools\live-url.mjs prints why.
+:open_live
+set "LIVE_URL="
+for /f "delims=" %%u in ('node tools\live-url.mjs') do set "LIVE_URL=%%u"
+if not defined LIVE_URL exit /b 1
+echo Opening the VanBot live view at %LIVE_URL%
+start "" "%LIVE_URL%"
+exit /b 0

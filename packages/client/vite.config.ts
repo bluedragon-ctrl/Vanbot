@@ -1,9 +1,23 @@
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, defaultClientConditions, loadEnv } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
+
+/**
+ * The MCP server falls back to another port when MCP_LIVE_PORT is taken and
+ * writes the one it got to .vanbot-live.json. Read once when Vite starts.
+ */
+function mcpLivePort(configured: string): string {
+  try {
+    const { url } = JSON.parse(readFileSync(resolve(repoRoot, ".vanbot-live.json"), "utf8")) as { url: string };
+    return new URL(url).port || configured;
+  } catch {
+    return configured;
+  }
+}
 
 export default defineConfig(({ mode }) => {
   // The single .env lives at the repo root; we only need the ports for the proxy.
@@ -18,8 +32,8 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         "/api": `http://localhost:${apiPort}`,
-        // Live view of the MCP server (npm run mcp).
-        "/mcp-live": `http://localhost:${env.MCP_LIVE_PORT || "8790"}`,
+        // Live view of the MCP server (npm run mcp), on the port it actually got.
+        "/mcp-live": `http://localhost:${mcpLivePort(env.MCP_LIVE_PORT || "8790")}`,
       },
     },
     build: {

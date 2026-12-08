@@ -24,4 +24,6 @@ const server = createMcpServer(config, studio, liveUrl);
 await server.connect(new StdioServerTransport());
 console.error(`[mcp] VanBot MCP server ready (canvas ${config.CANVAS_WIDTH}×${config.CANVAS_HEIGHT}, steps ${config.MIN_STEPS_PER_INSTRUCTION}..${config.MAX_STEPS_PER_INSTRUCTION})`);
 // The client closes stdin when it shuts the server down.
+// "close" too: a client that dies may close the pipe without a clean end.
 process.stdin.on("end", () => process.exit(0));
+process.stdin.on("close", () => process.exit(0));
