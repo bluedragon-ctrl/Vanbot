@@ -1,4 +1,4 @@
-import { FIGURE_GUIDANCE, MEDIUM_GUIDES, paintingMaterials, type Medium, type Paper, type StylePersona } from "@vanbot/shared";
+import { FIGURE_GUIDANCE, MEDIUM_GUIDES, MEDIUM_PARAMS, paintingMaterials, type Medium, type Paper, type StylePersona } from "@vanbot/shared";
 
 /**
  * The artist's setup in a popup: what the painter is told about the artist,
@@ -29,7 +29,8 @@ export function showArtistInfo(
   // Only what the painter is told for this artist and medium.
   section(body, "Vision", style.vision.trim() || "No particular style: a balanced, well-composed picture.");
   if (m.own && style.own?.notes) section(body, `In ${m.medium}`, style.own.notes);
-  details(body, `Medium guide: ${m.medium}`, MEDIUM_GUIDES[m.medium].guidance);
+  const look = MEDIUM_PARAMS[m.medium].description;
+  details(body, `Medium guide: ${m.medium}`, `${look[0].toUpperCase()}${look.slice(1)}.\n${MEDIUM_GUIDES[m.medium].guidance}`);
   if (style.figures) details(body, `People and animals: ${style.figures}`, FIGURE_GUIDANCE[style.figures]);
 
   dialog.showModal();

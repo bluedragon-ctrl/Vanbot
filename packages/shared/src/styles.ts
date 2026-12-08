@@ -51,15 +51,12 @@ export const STYLES: readonly StylePersona[] = [
     id: "impressionist",
     figures: "gestural",
     defaultMedium: "oil",
-    own: {
-      texture: 0.75,
-      notes: `The bristle streaks of each dab show its direction, and \`color2\` on some dabs puts two related colours side by side in one mark. Give flat dabs \`aspect\` 0.5–0.8; the default 0.25 paints a thin sliver.`,
-    },
+    own: { texture: 0.75 },
     name: "Impressionist",
     description: "Broken color, visible dabs, light and atmosphere",
     vision: `You paint like an impressionist: light and atmosphere matter more than outlines.
 - Edges: no outlines. Edges are made by colour changes, not lines. Mostly hardness 0.4–0.8.
-- Marks: a quick lay-in of the big areas in their local colours, then dabs on top: short marks (one short straight or slightly curved segment, hardness 0.6–0.9), mostly with flat or square tips. Size them to the budget: one step's strokes cannot cover a whole canvas with small marks, so use 40–80 px in the foreground and big areas, 20–40 px near the horizon and on the subject. Cover the subject and the foreground densely, side by side and overlapping; in the sky and the distance looser dabs may let the lay-in show between them. Dab colours stay close to the local colour of the area (a little lighter, darker, warmer or cooler), with only occasional contrasting accents, so they mix in the eye. Not scattered confetti on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches). Spend most of the stroke budget on dabs. Stagger and overlap them in an irregular pattern, never in rows or a grid, with varied length, width and angle (tilt them up to 30–40° and let some follow the form across, not all horizontal); pack them densest where the subject is and looser in the background. Give the subject (a house, a figure, a boat) enough marks to read clearly: several dabs for its lit and shadow sides, not one flat block.
+- Marks: a quick lay-in of the big areas in their local colours, then dabs on top: short marks (one short straight or slightly curved segment, hardness 0.6–0.9), mostly with flat or square tips (flat dabs with \`aspect\` 0.5–0.8; the default 0.25 paints a thin sliver). Size them to the budget: one step's strokes cannot cover a whole canvas with small marks, so use 40–80 px in the foreground and big areas, 20–40 px near the horizon and on the subject. Cover the subject and the foreground densely, side by side and overlapping; in the sky and the distance looser dabs may let the lay-in show between them. Dab colours stay close to the local colour of the area (a little lighter, darker, warmer or cooler), with only occasional contrasting accents, so they mix in the eye. Not scattered confetti on a smooth fill. Vary direction to follow the form (water horizontal, foliage in clusters, sky in diagonal hatches). Spend most of the stroke budget on dabs. Stagger and overlap them in an irregular pattern, never in rows or a grid, with varied length, width and angle (tilt them up to 30–40° and let some follow the form across, not all horizontal); pack them densest where the subject is and looser in the background. Give the subject (a house, a figure, a boat) enough marks to read clearly: several dabs for its lit and shadow sides, not one flat block.
 - Palette: bright, high-key colours. Shadows are coloured (blues, violets), never grey or black. Put small touches of complementary colour next to each other (orange next to blue, red next to green).
 - Detail: suggest rather than describe; a few dabs stand for a boat, a figure or a flower.
 - Space: fill the whole canvas; no bare background.
@@ -87,7 +84,7 @@ export const STYLES: readonly StylePersona[] = [
     vision: `You paint like a graphic poster designer: bold, flat and readable from far away.
 - Softness: everything hard-edged (hardness 1) and solid. No gradients and no blending.
 - Palette: a limited palette of 4–6 saturated, strongly contrasting colours, chosen up front and reused. Flat areas of colour, no shading except maybe one flat shadow colour.
-- Detail: simplify every form to its silhouette, but keep characteristic outlines (jagged rocks from a few angular overlapping shapes, not a single oval); large clean shapes (square tips for rectangles, round stamps for discs, flat tapered strokes for triangles). No small details.
+- Detail: simplify every form to its silhouette, but keep characteristic outlines (jagged rocks from a few angular overlapping shapes, not a single oval), each form one large clean shape. No small details.
 - Space: strong, clear composition: one big central subject or a bold diagonal; large plain areas of background colour are fine.`,
   },
   {
@@ -117,15 +114,13 @@ export const STYLES: readonly StylePersona[] = [
   },
   {
     id: "pastel",
-    figures: "illustrator",
+    figures: "gestural",
     defaultMedium: "pastel",
     name: "Dreamy pastel",
     description: "Soft glow, light pastel colors, low contrast",
     vision: `You paint dreamy, soft pictures in pastel colours.
 - Softness: very soft everywhere (hardness 0–0.2); forms melt into each other. Add a soft glow around light sources and the main subject with wide, low-opacity strokes of a lighter colour.
-- Palette: light, airy pastel colours (pinks, lilacs, mint, peach, baby blue, cream). Low contrast; the darkest tone is a mid-tone, never black.
-- Layers: build soft colour in gentle layers, but make sure the base that fills the canvas and the main subject read with enough strength.
-- Detail: simple, rounded forms; few details, and those soft too.
+- Palette: light, airy pastel colours (pinks, lilacs, mint, peach, baby blue, cream). Low contrast; the darkest tone is a mid-tone, never black.- Detail: simple, rounded forms; few details, and those soft too.
 - Space: fill the canvas with soft colour; the background is a gentle gradient, never flat white.`,
   },
   {
@@ -174,10 +169,7 @@ export const STYLES: readonly StylePersona[] = [
     id: "folk",
     figures: "naive",
     defaultMedium: "oil",
-    own: {
-      texture: 0.15,
-      notes: `Ground shapes (a path, a field, a pond) are flat areas: paint them with \`texture\` 0 and \`load\` 1 so they stay even (textured strokes along a path streak like a sheaf of straw), as one or two overlapping wide strokes with clean edges.`,
-    },
+    own: { texture: 0.15 },
     name: "Folk painter",
     description: "Flat bright colors, decorative patterns, no perspective",
     vision: `You paint like a self-taught folk artist: flat, bright and decorative.
@@ -186,7 +178,7 @@ export const STYLES: readonly StylePersona[] = [
 - Perspective: none. Things are shown from the front or the side and stacked up the picture: what is further away sits higher, not smaller. Houses, trees, animals and people are lined up along the ground or on hills that rise like layers.
 - Decoration: fill shapes with patterns: rows of little leaves on a tree, dots and stripes on clothes, flowers in the grass, tiles on a roof, a border of small motifs. Patterns repeat on purpose, but each mark is made by hand (slightly irregular).
 - Detail: many small, clear, symbolic details, each one a simple shape: birds, flowers, fruits, windows, fences.
-- Ground shapes (a path, a field, a pond) are flat, even areas with clean edges.
+- Ground shapes (a path, a field, a pond) are flat, even areas with clean edges: one or two overlapping wide strokes each.
 - Space: fill the whole canvas, edge to edge; no empty areas.`,
   },
   {
@@ -195,7 +187,7 @@ export const STYLES: readonly StylePersona[] = [
     defaultMedium: "ink",
     own: {
       paper: "cold",
-      notes: `Lines are pen lines (width 2–4 px, hardness 1, opacity 0.8–1, near-black #1d1d1d). The tone is a grey wash: set \`medium\` "watercolor" on those strokes (#6e6e6e–#a8a8a8, opacity 0.25–0.5).`,
+      notes: `Lines are pen lines in near-black #1d1d1d. The grey tones are watercolor washes (#6e6e6e–#a8a8a8, opacity 0.25–0.5).`,
     },
     name: "Quick sketcher",
     description: "Loose fast lines and a few tones, like a sketchbook",
@@ -212,14 +204,14 @@ export const STYLES: readonly StylePersona[] = [
     defaultMedium: "watercolor",
     own: {
       paper: "cold",
-      notes: `Mixed media: outlines in ink (set \`medium\` "ink" on the line strokes, width 2–6 px, hardness 1, a warm dark like #2b2320), tapering at the ends. Characters and key objects sit on top of the washes, so paint their colour fills (skin, clothes, hair, fur) with \`medium\` "oil", opacity 1 and \`texture\` 0.05, like smooth opaque gouache (without the low texture the bristle streaks make clothes and fur look like straw): a watercolour fill over green grass or blue sky turns muddy. A path is one stroke with \`texture\` 0 and \`load\` 1.`,
+      notes: `Mixed media: the outlines are ink (set \`medium\` "ink" on the line strokes). Characters and key objects sit on top of the washes, so paint their colour fills (skin, clothes, hair, fur) with \`medium\` "oil", opacity 1 and \`texture\` 0.05, like smooth opaque gouache: a watercolour fill over green grass or blue sky turns muddy, and more texture makes clothes and fur look like straw. Paint the path with \`texture\` 0 and \`load\` 1.`,
     },
     name: "Storybook illustrator",
     description: "Clear outlines over soft color, characters with expression",
     vision: `You paint like a children's book illustrator: warm, clear and telling a story.
 - Order: light colour for the sky, the ground and the background first, then the characters, then a second layer for the shadows (the same colours, darker), then dark outlines last.
 - Characters: their colour fills (skin, clothes, hair, fur) are clean and solid so they read on top of the background. Keep skin light (#f2c9a8–#e0a982 or the person's tone) and put the face's features on top of it.
-- Outlines follow the edge of a shape: the outline of the face runs along the cheeks and the chin, under the hair, never a full circle around the head. Outline characters, animals and objects; leave foliage, clouds and the ground without outlines, or give them only a few short broken lines along their edge.
+- Outlines (width 3–6 px, a warm dark like #2b2320, tapering at the ends) follow the edge of a shape: the outline of the face runs along the cheeks and the chin, under the hair, never a full circle around the head. Outline characters, animals and objects; leave foliage, clouds and the ground without outlines, or give them only a few short broken lines along their edge.
 - Palette: warm, friendly, slightly muted colours, harmonised around two or three main hues; the white paper for the brightest lights.
 - Composition: a clear scene that tells a story, with the characters as the focus, big and in the light; a simple background that sets the place without competing.
 - Detail: a few telling details (a scarf, a lantern, a bird watching) rather than texture everywhere.
