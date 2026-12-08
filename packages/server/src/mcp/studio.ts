@@ -1,6 +1,8 @@
 import { createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
   createBrushRenderer,
+  expandMasterStroke,
+  masterSteps,
   fillBackground,
   findStyle,
   isMedium,
@@ -11,6 +13,7 @@ import {
   type Context2DLike,
   type Medium,
   type Paper,
+  type Master,
   type SanitizedStroke,
   type StylePersona,
 } from "@vanbot/shared";
@@ -33,6 +36,8 @@ export interface StudioInfo {
   background: string;
   style: string;
   styleName: string;
+  /** The picture is painted by a master (one subject per sheet). */
+  master?: boolean;
   medium: Medium;
   paper?: Paper;
   /** All instructions of this picture, oldest first; the last is current. */
@@ -62,13 +67,16 @@ export type StudioEvent =
 export class Studio {
   readonly width: number;
   readonly height: number;
-  readonly background: string;
+  /** Paper colour: the master's, else BACKGROUND_COLOR. */
+  background: string;
   private readonly canvas: Canvas;
   private readonly ctx: SKRSContext2D;
   private readonly renderer = createBrushRenderer(factory);
   private readonly listeners = new Set<(e: StudioEvent) => void>();
 
   style: StylePersona;
+  /** The master painting this picture, if any (then style, medium and paper do not apply). */
+  master?: Master;
   /** Medium the person chose; undefined = the artist's own. */
   chosenMedium?: Medium;
   /** Paper the person chose; undefined = PAPER_TEXTURE, else the artist's. */
@@ -106,6 +114,7 @@ export class Studio {
 
   /** Paper for strokes that set none: chosen → PAPER_TEXTURE → the artist's. */
   get paper(): Paper | undefined {
+    if (this.master) return this.master.paper;
     return this.chosenPaper ?? this.c.PAPER_TEXTURE ?? this.materials.paper;
   }
 
@@ -134,13 +143,14 @@ export class Studio {
       width: this.width,
       height: this.height,
       background: this.background,
-      style: this.style.id,
-      styleName: this.style.name,
-      medium: this.materials.medium,
+      style: this.master?.id ?? this.style.id,
+      styleName: this.master?.name ?? this.style.name,
+      ...(this.master ? { master: true } : {}),
+      medium: this.master?.medium ?? this.materials.medium,
       paper: this.paper,
       instructions: [...this.instructions],
       step: this.step,
-      maxSteps: this.c.MAX_STEPS_PER_INSTRUCTION,
+      maxSteps: this.maxSteps,
       finished: this.finished,
       since: this.since,
       calls: this.calls.length,
@@ -148,11 +158,30 @@ export class Studio {
     };
   }
 
-  /** Start a new, empty picture with these materials. */
-  newPicture(style: StylePersona, medium?: string, paper?: string) {
-    this.style = style;
-    this.chosenMedium = isMedium(medium) ? medium : undefined;
-    this.chosenPaper = isPaper(paper) ? paper : undefined;
+  /** Most steps an instruction (or a master's sheet) gets. */
+  get maxSteps(): number {
+    return this.master ? masterSteps(this.master) : this.c.MAX_STEPS_PER_INSTRUCTION;
+  }
+
+  /** Most strokes one paint call keeps. */
+  get maxStrokes(): number {
+    return this.master ? Math.min(this.master.maxStrokesPerStep, this.c.MAX_STROKES_PER_STEP) : this.c.MAX_STROKES_PER_STEP;
+  }
+
+  /** Start a new, empty picture with these materials, or a new sheet for a master. */
+  newPicture(painter: StylePersona | Master, medium?: string, paper?: string) {
+    if ("brushes" in painter) {
+      this.master = painter;
+      this.chosenMedium = undefined;
+      this.chosenPaper = undefined;
+      this.background = painter.background;
+    } else {
+      this.master = undefined;
+      this.style = painter;
+      this.chosenMedium = isMedium(medium) ? medium : undefined;
+      this.chosenPaper = isPaper(paper) ? paper : undefined;
+      this.background = this.c.BACKGROUND_COLOR.toLowerCase();
+    }
     this.calls = [];
     this.instructions = [];
     this.finished = false;
@@ -173,28 +202,40 @@ export class Studio {
    * Sanitize and paint one call's strokes, the way the API server resolves
    * effect defaults: stroke field → chosen medium → call medium → artist's.
    */
-  paint(input: { plan?: unknown; medium?: unknown; strokes?: unknown }): { call: PaintCall; dropped: number; truncated: number; warnings: string[] } {
+  paint(input: { plan?: unknown; medium?: unknown; strokes?: unknown }): { call: PaintCall; painted: number; dropped: number; truncated: number; warnings: string[] } {
     const callMedium = typeof input.medium === "string" ? input.medium.trim().toLowerCase() : undefined;
     const m = this.materials;
+    const master = this.master;
     const options = {
       canvasWidth: this.width,
       canvasHeight: this.height,
-      defaults: {
-        medium: this.chosenMedium ?? (isMedium(callMedium) ? callMedium : m.medium),
-        texture: m.texture,
-        paper: this.paper,
-      },
+      background: this.background,
+      defaults: master
+        ? { medium: master.medium, paper: master.paper }
+        : {
+            medium: this.chosenMedium ?? (isMedium(callMedium) ? callMedium : m.medium),
+            texture: m.texture,
+            paper: this.paper,
+          },
     };
     const raw = Array.isArray(input.strokes) ? input.strokes : [];
     const strokes: SanitizedStroke[] = [];
     let dropped = 0;
     let truncated = 0;
     const warnings: string[] = [];
+    const brushCounts = new Map<string, number>();
+    let kept = 0;
     for (const [i, r] of raw.entries()) {
-      const s = sanitizeStroke(r, options, (m) => warnings.push(`stroke ${i + 1}: ${m}`));
-      if (!s) dropped++;
-      else if (strokes.length >= this.c.MAX_STROKES_PER_STEP) truncated++;
-      else strokes.push(s);
+      const warn = (m: string) => warnings.push(`stroke ${i + 1}: ${m}`);
+      // A master's stroke is expanded from its brush and tone first (a seal into several).
+      const plain = master ? expandMasterStroke(master, r, warn, brushCounts) : [r];
+      const s = plain.flatMap((p) => sanitizeStroke(p, options, warn) ?? []);
+      if (s.length === 0) dropped++;
+      else if (kept >= this.maxStrokes) truncated++;
+      else {
+        kept++;
+        strokes.push(...s);
+      }
     }
     const plan = typeof input.plan === "string" && input.plan.trim() ? input.plan.trim() : undefined;
     const call: PaintCall = { plan, strokes, instruction: this.instructions.length - 1 };
@@ -204,8 +245,9 @@ export class Studio {
     this.renderer.dry();
     this.renderer.renderStrokes(this.ctx as unknown as Context2DLike, strokes);
     this.emit({ type: "call", info: this.info(), call });
-    if (truncated) warnings.push(`${truncated} stroke${truncated > 1 ? "s" : ""} past the limit of ${this.c.MAX_STROKES_PER_STEP} per call ignored`);
-    return { call, dropped, truncated, warnings };
+    if (truncated) warnings.push(`${truncated} stroke${truncated > 1 ? "s" : ""} past the limit of ${this.maxStrokes} per call ignored`);
+    // `painted` counts the strokes as written: a master's seal is one, though it paints several.
+    return { call, painted: kept, dropped, truncated, warnings };
   }
 
   /** Mark the current instruction finished (after its last paint call). */

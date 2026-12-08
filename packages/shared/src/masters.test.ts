@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { MEDIA, PAPERS, sanitizeStroke } from "@vanbot/paint";
+import { expandMasterStroke, findMaster, MASTERS } from "./masters.js";
+import { STYLES } from "./styles.js";
+
+const botc = findMaster("botc")!;
+const expand = (raw: unknown, counts = new Map<string, number>()) => {
+  const notes: string[] = [];
+  const strokes = expandMasterStroke(botc, raw, (m) => notes.push(m), counts);
+  return { strokes, notes };
+};
+
+describe("masters", () => {
+  it("have unique ids that differ from the artists'", () => {
+    const ids = [...MASTERS.map((m) => m.id), ...STYLES.map((s) => s.id)];
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it.each(MASTERS.map((m) => [m.id, m] as const))("%s: a consistent setup", (_, m) => {
+    expect(MEDIA).toContain(m.medium);
+    expect(PAPERS).toContain(m.paper);
+    expect(m.background).toMatch(/^#[0-9a-f]{6}$/);
+    expect(m.phases.length).toBeGreaterThan(0);
+    expect(m.minSteps).toBeLessThanOrEqual(m.phases.length);
+    expect(new Set(m.brushes.map((b) => b.id)).size).toBe(m.brushes.length);
+    expect(new Set(m.tones.map((t) => t.id)).size).toBe(m.tones.length);
+    for (const b of m.brushes) {
+      expect(b.width[0]).toBeLessThanOrEqual(b.width[1]);
+      if (b.medium) expect(MEDIA).toContain(b.medium);
+      for (const t of b.tones ?? []) expect(m.tones.map((x) => x.id)).toContain(t);
+    }
+    for (const t of m.tones) expect(t.color).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe("expandMasterStroke (Bot'c)", () => {
+  it("sets shape, colour, opacity and medium from the brush and the tone", () => {
+    const { strokes, notes } = expand({ brush: "goat", tone: "dan", width: 80, start: [100, 100], segments: [{ end: [300, 120] }] });
+    expect(notes).toEqual([]);
+    expect(strokes).toHaveLength(1);
+    expect(strokes[0]).toMatchObject({ shape: "round", color: "#262626", opacity: 0.4, medium: "watercolor", width: 80 });
+  });
+
+  it("clamps the width to the brush's range", () => {
+    const { strokes, notes } = expand({ brush: "vein", tone: "jiao", width: 30, start: [10, 10] });
+    expect(strokes[0].width).toBe(6);
+    expect(notes[0]).toMatch(/clamped to 6/);
+  });
+
+  it("drops unknown brushes and tones with a note", () => {
+    expect(expand({ brush: "fan", tone: "nong", width: 10, start: [0, 0] }).strokes).toEqual([]);
+    const r = expand({ brush: "wolf", tone: "#ff0000", width: 10, start: [0, 0] });
+    expect(r.strokes).toEqual([]);
+    expect(r.notes[0]).toMatch(/unknown tone/);
+  });
+
+  it("ignores fields the brush and the tone set", () => {
+    const { strokes, notes } = expand({ brush: "wolf", tone: "nong", color: "#00ff00", hardness: 0.1, width: 10, start: [0, 0] });
+    expect(strokes[0].color).toBe("#141414");
+    expect(notes[0]).toMatch(/"color", "hardness" ignored/);
+  });
+
+  it("only turns brushes that may turn, and dries brushes that may go dry", () => {
+    expect(expand({ brush: "side", tone: "zhong", width: 40, angle: 30, start: [0, 0] }).strokes[0].angle).toBe(30);
+    const wolf = expand({ brush: "wolf", tone: "zhong", width: 10, angle: 30, dry: true, start: [0, 0] });
+    expect(wolf.strokes[0].angle).toBeUndefined();
+    expect(wolf.strokes[0].load).toBe(0.15);
+  });
+
+  it("stamps a cinnabar seal with carved lines, once per call", () => {
+    const counts = new Map<string, number>();
+    const first = expand({ brush: "seal", tone: "jiao", width: 40, start: [900, 900], segments: [{ end: [950, 950] }] }, counts);
+    expect(first.strokes.length).toBeGreaterThan(3);
+    expect(first.strokes[0]).toMatchObject({ shape: "square", color: "#b8281e" });
+    expect(first.strokes[0].segments).toBeUndefined();
+    expect(first.strokes.slice(1).every((s) => s.color === botc.background)).toBe(true);
+    expect(first.notes.join(" ")).toMatch(/only takes cinnabar/);
+    // The same seal at the same place every time.
+    expect(expand({ brush: "seal", tone: "cinnabar", width: 40, start: [900, 900] }).strokes).toEqual(first.strokes);
+    expect(expand({ brush: "seal", tone: "cinnabar", width: 40, start: [100, 900] }, counts).strokes).toEqual([]);
+  });
+
+  it("gives strokes that survive sanitizing", () => {
+    const raw = [
+      { brush: "wolf", tone: "nong", width: 30, widthEnd: 8, start: [40, 980], segments: [{ c1: [120, 880], c2: [160, 820], end: [230, 760] }], dry: true },
+      { brush: "goat", tone: "indigo", width: 150, start: [700, 800], segments: [{ end: [1000, 790] }] },
+      { brush: "wolf", tone: "nong", width: 10, wet: true, start: [720, 800], segments: [{ end: [800, 790] }] },
+      { brush: "seal", tone: "cinnabar", width: 44, start: [880, 940] },
+    ];
+    const counts = new Map<string, number>();
+    const notes: string[] = [];
+    for (const r of raw) {
+      for (const s of expandMasterStroke(botc, r, (m) => notes.push(m), counts)) {
+        expect(sanitizeStroke(s, { canvasWidth: 1024, canvasHeight: 1024, defaults: { medium: botc.medium, paper: botc.paper } }, (m) => notes.push(m))).not.toBeNull();
+      }
+    }
+    expect(notes).toEqual([]);
+  });
+});

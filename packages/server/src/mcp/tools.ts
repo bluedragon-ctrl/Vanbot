@@ -2,8 +2,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
-import { findStyle, MEDIA, PAPERS, STYLES } from "@vanbot/shared";
+import { findMaster, findStyle, MASTERS, masterSteps, MEDIA, PAPERS, STYLES, type Master } from "@vanbot/shared";
 import type { ServerConfig } from "../config.js";
+import { buildMasterStepText, buildMasterSystemPrompt, masterStrokeSchema } from "../master-prompt.js";
 import { buildPaintTool } from "../paint-tool.js";
 import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, formatStrokeWarnings, minSteps } from "../prompt.js";
 import type { Studio } from "./studio.js";
@@ -15,6 +16,15 @@ You are painting for the person in this chat through the VanBot tools. The guide
 - For each painting instruction, call \`begin_instruction\` with the person's words, then paint it with \`paint\` calls, one step per call, following the guide and the text each tool result gives you.
 - Keep calling \`paint\` without stopping to ask the person until a \`paint\` result says the instruction is finished. Do not describe your strokes in chat; the plan field is where your thinking goes.
 - When an instruction is finished, reply in one or two short sentences, and wait for the next instruction.
+- The person watches the canvas live in their browser.`;
+
+/** Read before a master's guide. */
+const MASTER_ADAPTER_NOTE = (m: Master) => `# Working through the VanBot tools
+
+You are painting for the person in this chat through the VanBot tools, as the master ${m.name}. The guide below was written for VanBot's own app, where you only ever call \`paint\`; here it applies as follows:
+- The person gives only a subject. Call \`begin_instruction\` with the subject in their words, then paint the sheet with \`paint\` calls, one step per call, following the guide and the text each tool result gives you. Your strokes use \`brush\` and \`tone\` (the other stroke fields of the \`paint\` tool are not for masters and are ignored).
+- Keep calling \`paint\` without stopping to ask the person until a \`paint\` result says the sheet is finished. Do not describe your strokes in chat; the plan field is where your thinking goes.
+- A master paints one subject per sheet and does not retouch it. When the sheet is finished, reply in one or two short sentences. If the person then asks for a change, explain that ${m.name} does not retouch a sheet, and offer a new sheet (\`new_picture\` with style "${m.id}", then the subject again, perhaps with their wish in it).
 - The person watches the canvas live in their browser.`;
 
 /** Artist, medium and paper ids for a new picture; undefined = the default. */
@@ -40,15 +50,18 @@ async function askForMaterials(server: Server, c: ServerConfig, given: Choice): 
     const res = await server.elicitInput(
       {
         mode: "form",
-        message: "New VanBot picture: choose the artist, the medium and the paper.",
+        message: "New VanBot picture: choose the artist, the medium and the paper. A Master brings its own medium and paper.",
         requestedSchema: {
           type: "object",
           properties: {
             style: {
               type: "string",
               title: "Artist",
-              oneOf: STYLES.map((s) => ({ const: s.id, title: `${s.name}: ${s.description}` })),
-              default: findStyle(given.style)?.id ?? c.DEFAULT_STYLE,
+              oneOf: [
+                ...STYLES.map((s) => ({ const: s.id, title: `${s.name}: ${s.description}` })),
+                ...MASTERS.map((m) => ({ const: m.id, title: `Master ${m.name}: ${m.description} (sets its own medium and paper)` })),
+              ],
+              default: (findStyle(given.style) ?? findMaster(given.style))?.id ?? c.DEFAULT_STYLE,
             },
             medium: {
               type: "string",
@@ -88,8 +101,17 @@ const image = (png: Buffer) => ({ type: "image" as const, data: png.toString("ba
 const fail = (t: string): CallToolResult => ({ content: [text(t)], isError: true });
 
 export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string | undefined): Server {
-  const maxSteps = c.MAX_STEPS_PER_INSTRUCTION;
   const paintTool = buildPaintTool(c);
+  // One paint tool for artists and masters: a master's strokes name a brush and a tone.
+  const strokeSchema = (paintTool.input_schema.properties as { strokes: { items: { properties: Record<string, unknown>; description?: string } } }).strokes.items;
+  const masterStroke = masterStrokeSchema(MASTERS[0]);
+  for (const key of ["brush", "tone", "dry"] as const) {
+    const prop = { ...(masterStroke.properties[key] as Record<string, unknown>) };
+    if (key !== "dry") prop.enum = [...new Set(MASTERS.flatMap((m) => (key === "brush" ? m.brushes : m.tones).map((x) => x.id)))];
+    prop.description = `Masters only: ${String(prop.description)}`;
+    strokeSchema.properties[key] = prop;
+  }
+  strokeSchema.description = "A brush stroke. When a master paints, a stroke has brush, tone, width, widthEnd, start, segments, angle, dry and wet; the other fields are for artists.";
   // Never forced: an MCP client cannot force a tool call.
   const systemPrompt = buildSystemPrompt(c, { toolForced: false });
   /** Whether new_picture has handed out the guide since this process started. */
@@ -105,8 +127,8 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
         properties: {
           style: {
             type: "string",
-            enum: STYLES.map((s) => s.id),
-            description: `Artist persona: ${STYLES.map((s) => `${s.id} (${s.description})`).join("; ")}. Default ${c.DEFAULT_STYLE}.`,
+            enum: [...STYLES.map((s) => s.id), ...MASTERS.map((m) => m.id)],
+            description: `Artist persona: ${STYLES.map((s) => `${s.id} (${s.description})`).join("; ")}. Default ${c.DEFAULT_STYLE}. Or a master, who sets its own medium and paper and paints one subject per sheet: ${MASTERS.map((m) => `${m.id} (${m.name}: ${m.description})`).join("; ")}.`,
           },
           medium: { type: "string", enum: [...MEDIA], description: "Paint medium if the person asked for one; omit for the artist's own." },
           paper: { type: "string", enum: [...PAPERS], description: "Paper texture if the person asked for one; omit for the default." },
@@ -167,6 +189,19 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
         }
         chosen = asked;
       }
+      const master = findMaster(chosen.style);
+      if (master) {
+        studio.newPicture(master);
+        guideGiven = true;
+        const guide = [MASTER_ADAPTER_NOTE(master), buildMasterSystemPrompt(c, master, { toolForced: false })].join("\n\n");
+        return {
+          content: [
+            text(
+              `New ${studio.width}×${studio.height} sheet for the master ${master.name} (${master.medium} on ${master.paper} paper). Ask the person for the subject if they have not named one.${liveUrl ? ` Live view: ${liveUrl}` : ""}\n\n${guide}`,
+            ),
+          ],
+        };
+      }
       const style = findStyle(chosen.style) ?? findStyle(c.DEFAULT_STYLE)!;
       studio.newPicture(style, chosen.medium, chosen.paper);
       guideGiven = true;
@@ -185,8 +220,22 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
       if (!guideGiven) return fail("Call new_picture first: it sets up the picture and gives you the painting guide.");
       const instruction = typeof args.instruction === "string" ? args.instruction.trim() : "";
       if (!instruction) return fail("instruction is empty.");
+      const master = studio.master;
+      if (master && studio.instructions.length > 0) {
+        return fail(
+          `${master.name} paints one subject per sheet and does not retouch it. Tell the person, and offer a new sheet: new_picture with style "${master.id}", then begin_instruction with the subject.`,
+        );
+      }
       const previous = [...studio.instructions];
       studio.beginInstruction(instruction);
+      if (master) {
+        return {
+          content: [
+            image(studio.png(c.GRID_OVERLAY)),
+            text(buildMasterStepText(master, { subject: instruction, step: 1, totalStrokesSoFar: 0, planField: c.PLAN_FIELD })),
+          ],
+        };
+      }
       return {
         content: [
           text(buildHistoryText(previous)),
@@ -195,7 +244,7 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
             buildInstructionText({
               instruction,
               step: 1,
-              maxSteps,
+              maxSteps: studio.maxSteps,
               minSteps: minSteps(c),
               totalStrokesSoFar: 0,
               planField: c.PLAN_FIELD,
@@ -208,9 +257,12 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
 
     paint(args) {
       if (!studio.instruction) return fail("Call begin_instruction with the person's instruction first.");
+      const master = studio.master;
+      if (master && studio.finished) return fail(`The sheet is finished: ${master.name} does not retouch it. Offer the person a new sheet.`);
+      const maxSteps = studio.maxSteps;
+      const minStepCount = master ? Math.min(master.minSteps, masterSteps(master)) : minSteps(c);
       const step = Math.min(studio.step, maxSteps);
-      const { call, dropped, truncated, warnings } = studio.paint(args);
-      const n = call.strokes.length;
+      const { call, painted: n, dropped, truncated, warnings } = studio.paint(args);
       console.error(
         `[mcp paint] step ${step}/${maxSteps} strokes=${n}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${String(args.done)}`,
       );
@@ -221,7 +273,7 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
       // from MIN_STEPS_PER_INSTRUCTION on unless the step painted nothing;
       // the last step always finishes.
       let done = args.done !== false;
-      if (done && step < minSteps(c) && n > 0) done = false;
+      if (done && step < minStepCount && n > 0) done = false;
       if (step >= maxSteps) done = true;
       if (done) {
         studio.finishInstruction();
@@ -229,7 +281,9 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
           content: [
             text(
               [
-                `${n} stroke${n === 1 ? "" : "s"} painted. The instruction is finished (${step} step${step === 1 ? "" : "s"}, ${studio.instructionStrokes} strokes). Tell the person in a sentence or two, then wait for their next instruction.`,
+                master
+                  ? `${n} stroke${n === 1 ? "" : "s"} painted. The sheet is finished (${step} step${step === 1 ? "" : "s"}). Tell the person in a sentence or two. For another subject or a change, a new sheet (new_picture) is needed.`
+                  : `${n} stroke${n === 1 ? "" : "s"} painted. The instruction is finished (${step} step${step === 1 ? "" : "s"}, ${studio.instructionStrokes} strokes). Tell the person in a sentence or two, then wait for their next instruction.`,
                 formatStrokeWarnings(warnings),
               ]
                 .filter(Boolean)
@@ -242,7 +296,9 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
         content: [
           image(studio.png(c.GRID_OVERLAY)),
           text(
-            buildInstructionText({
+            master
+              ? buildMasterStepText(master, { subject: studio.instruction, step: step + 1, totalStrokesSoFar: studio.instructionStrokes, planField: c.PLAN_FIELD, afterOwnCall: true, warnings })
+              : buildInstructionText({
               instruction: studio.instruction,
               step: step + 1,
               maxSteps,

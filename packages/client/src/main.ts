@@ -2,9 +2,12 @@ import {
   createBrushRenderer,
   pathLength,
   fillBackground,
+  findMaster,
   findStyle,
   isMedium,
   isPaper,
+  MASTERS,
+  masterSteps,
   MEDIA,
   MEDIUM_PARAMS,
   PAPER_PARAMS,
@@ -15,10 +18,11 @@ import {
   type PaintEvent,
   type PaintRequest,
   type PublicConfig,
+  type Master,
   type SanitizedStroke,
   type StepTurn,
 } from "@vanbot/shared";
-import { showArtistInfo } from "./artist-info.js";
+import { showArtistInfo, showMasterInfo } from "./artist-info.js";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG } from "./config.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration, type DrawSpeed } from "./speed.js";
@@ -54,6 +58,7 @@ const styleHint = $<HTMLParagraphElement>("styleHint");
 const speedSelect = $<HTMLSelectElement>("speed");
 const mediumSelect = $<HTMLSelectElement>("medium");
 const paperSelect = $<HTMLSelectElement>("paper");
+const mediaRow = $<HTMLDivElement>("mediaRow");
 
 const MAX_UNDO = 30;
 /**
@@ -120,21 +125,47 @@ function updateButtons() {
   // then Paint. Once something is painted they are fixed and Edit changes the
   // picture; New picture starts over.
   const hasPicture = history.length > 0;
+  const master = currentMaster();
   styleSelect.disabled = busy;
   mediumSelect.disabled = busy;
   paperSelect.disabled = busy;
   settingsChoice.hidden = hasPicture;
   settingsSummary.hidden = !hasPicture;
   settingsSummary.querySelector(".settings-text")!.textContent = describeSettings();
-  buttons.send.textContent = hasPicture ? "Edit" : "Paint";
-  buttons.send.title = hasPicture ? "Change the current picture (Enter)" : "Paint a new picture (Enter)";
+  mediaRow.hidden = master !== undefined;
   buttons.newPicture.disabled = busy || !hasPicture;
   buttons.repaint.hidden = repaintSource().length === 0;
   buttons.repaint.disabled = busy;
+  if (master) {
+    // A master paints one subject per sheet: no edits. New sheet paints the subject again.
+    input.hidden = hasPicture;
+    buttons.send.textContent = hasPicture ? "New sheet" : "Paint";
+    buttons.send.title = hasPicture
+      ? `${master.name} does not retouch a sheet: paint the same subject again on a new sheet (Undo brings this one back)`
+      : `${master.name} paints this subject (Enter)`;
+    input.placeholder = `Subject, e.g. ${master.subjectExample}`;
+    modeHint.textContent = hasPicture
+      ? `${master.name} does not retouch a finished sheet. New sheet paints the subject again; New picture lets you choose another subject or painter.`
+      : `Master ${master.name} chooses the brushes, inks and paper. Name only the subject.`;
+    return;
+  }
+  input.hidden = false;
+  buttons.send.textContent = hasPicture ? "Edit" : "Paint";
+  buttons.send.title = hasPicture ? "Change the current picture (Enter)" : "Paint a new picture (Enter)";
   input.placeholder = hasPicture ? "e.g. add a boat, make it night" : "e.g. paint a sunset over the sea";
   modeHint.textContent = hasPicture
     ? "Edit changes the current picture. New picture starts again with a blank canvas and a new artist, medium and paper."
-    : "New picture: choose the artist, medium and paper, then tell the painter what to paint.";
+    : "New picture: choose the artist or a master, then tell the painter what to paint.";
+}
+
+/** The master chosen in the Artist select, if it is one. */
+function currentMaster(): Master | undefined {
+  return findMaster(styleSelect.value);
+}
+
+/** Paper colour of a new picture: the master's, else the server's. */
+function paperColor(): string {
+  return currentMaster()?.background ?? config.backgroundColor;
 }
 
 function currentSettings(): PictureSettings {
@@ -143,7 +174,7 @@ function currentSettings(): PictureSettings {
 
 /** Show a picture's settings in the selects (not saved as the person's defaults). */
 function applySettings(s: Partial<PictureSettings>) {
-  if (s.style !== undefined && findStyle(s.style)) styleSelect.value = s.style;
+  if (s.style !== undefined && (findStyle(s.style) || findMaster(s.style))) styleSelect.value = s.style;
   if (s.medium !== undefined) mediumSelect.value = isMedium(s.medium) ? s.medium : "";
   if (s.paper !== undefined) paperSelect.value = isPaper(s.paper) ? s.paper : "";
   showStyleHint();
@@ -151,6 +182,8 @@ function applySettings(s: Partial<PictureSettings>) {
 
 /** The picture's artist, medium and paper, e.g. "Impressionist · oil · rough paper". */
 function describeSettings() {
+  const master = currentMaster();
+  if (master) return `Master ${master.name} · ${master.medium} · ${master.paper} paper`;
   const style = findStyle(styleSelect.value);
   const medium = mediumSelect.value || style?.defaultMedium || "digital";
   const paper = paperSelect.value || defaultPaper().paper;
@@ -173,7 +206,9 @@ function defaultPaper(): { paper: string; source: string } {
  */
 function repaintSource(): string[] {
   if (history.length > 0) return [];
-  return (undoStack.at(-1)?.history ?? []).map((r) => r.instruction).filter(Boolean);
+  const instructions = (undoStack.at(-1)?.history ?? []).map((r) => r.instruction).filter(Boolean);
+  // A master paints one subject per sheet: the first instruction is the subject.
+  return currentMaster() ? instructions.slice(0, 1) : instructions;
 }
 
 /** Open/closed state of each instruction's notes the person toggled; untoggled, only the latest is open. */
@@ -241,7 +276,7 @@ function pushUndo() {
 
 function clearCanvas() {
   renderer.dry();
-  background = config.backgroundColor;
+  background = paperColor();
   fillBackground(ctx, background);
 }
 
@@ -495,15 +530,17 @@ interface RunResult {
  * `label` prefixes the status line. The caller handles busy, undo and status.
  */
 async function runInstruction(instruction: string, signal: AbortSignal, label = ""): Promise<RunResult> {
-  const previousInstructions = history.map((r) => r.instruction).filter(Boolean);
+  const master = currentMaster();
+  const previousInstructions = master ? [] : history.map((r) => r.instruction).filter(Boolean);
   const style = styleSelect.value;
-  const medium = mediumSelect.value;
-  const paper = paperSelect.value;
+  // A master brings its own medium and paper.
+  const medium = master ? "" : mediumSelect.value;
+  const paper = master ? "" : paperSelect.value;
   const record: InstructionRecord = { instruction, style, medium, paper, steps: [] };
   history.push(record);
   renderMessages();
 
-  const maxSteps = config.maxStepsPerInstruction;
+  const maxSteps = master ? masterSteps(master) : config.maxStepsPerInstruction;
   let total = 0;
   let usageIn = 0;
   let usageOut = 0;
@@ -540,7 +577,7 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
       let received = 0;
       const response = paintStep(body, signal, (raw) => {
         // The server already sanitized; sanitize again so the client never trusts input blindly.
-        const [stroke] = sanitizeStrokes([raw], { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight, background: config.backgroundColor }).strokes;
+        const [stroke] = sanitizeStrokes([raw], { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight, background }).strokes;
         if (!stroke || received >= config.maxStrokesPerStep) return;
         received++;
         queue.push(stroke);
@@ -593,12 +630,12 @@ function tokensText(r: { usageIn: number; usageOut: number }) {
  * Paint an instruction: the first one of a new picture on the empty canvas,
  * or an edit of the current picture. Either way with the picture's settings.
  */
-async function paintInstruction(instruction: string) {
+async function paintInstruction(instruction: string, opts: { undoPushed?: boolean } = {}) {
   if (busy) return;
   busy = true;
   abort = new AbortController();
   const signal = abort.signal;
-  pushUndo();
+  if (!opts.undoPushed) pushUndo();
   updateButtons();
 
   const r = await runInstruction(instruction, signal);
@@ -629,10 +666,27 @@ function restoreUndo(entry: (typeof undoStack)[number]) {
 
 // ---- buttons ----
 function submitInstruction() {
+  if (busy) return;
+  if (currentMaster() && history.length > 0) {
+    newSheet();
+    return;
+  }
   const text = input.value.trim();
-  if (!text || busy) return;
+  if (!text) return;
   input.value = "";
   void paintInstruction(text);
+}
+
+/** A master's New sheet: the same subject again on blank paper (Undo brings the old sheet back). */
+function newSheet() {
+  const subject = history.find((r) => r.instruction)?.instruction;
+  if (!subject) return;
+  // One undo entry for the old sheet: Undo (or a failed sheet with nothing painted) brings it back.
+  pushUndo();
+  history = [];
+  clearCanvas();
+  renderMessages();
+  void paintInstruction(subject, { undoPushed: true });
 }
 composer.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -725,7 +779,7 @@ buttons.save.addEventListener("click", () => {
   const log: StrokeLogFile = {
     app: "vanbot",
     version: 1,
-    canvas: { width: config.canvasWidth, height: config.canvasHeight, background: config.backgroundColor },
+    canvas: { width: config.canvasWidth, height: config.canvasHeight, background },
     instructions: history,
   };
   downloadBlob(new Blob([JSON.stringify(log, null, 1)], { type: "application/json" }), `vanbot-strokes-${Date.now()}.json`);
@@ -845,10 +899,25 @@ passwordForm.addEventListener("submit", (e) => {
 });
 
 // ---- style personas ----
-for (const s of STYLES) styleSelect.add(new Option(s.name, s.id));
+{
+  const artists = document.createElement("optgroup");
+  artists.label = "Artists";
+  for (const s of STYLES) artists.append(new Option(s.name, s.id));
+  const masters = document.createElement("optgroup");
+  masters.label = "Masters (subject only)";
+  for (const m of MASTERS) masters.append(new Option(`${m.name} (master)`, m.id));
+  styleSelect.append(artists, masters);
+}
 function showStyleHint() {
+  const master = currentMaster();
   const style = findStyle(styleSelect.value);
-  styleHint.textContent = style?.description ?? "";
+  styleHint.textContent = master?.description ?? style?.description ?? "";
+  // A blank canvas shows the paper of the chosen painter.
+  if (history.length === 0 && !busy && background !== paperColor()) clearCanvas();
+  if (master) {
+    updateButtons();
+    return;
+  }
   // The first option of Medium / Paper follows the style.
   mediumSelect.options[0].text = `Artist (${style?.defaultMedium ?? "digital"})`;
   const { paper, source } = defaultPaper();
@@ -856,6 +925,11 @@ function showStyleHint() {
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>(".artist-info")) {
   button.addEventListener("click", () => {
+    const master = currentMaster();
+    if (master) {
+      showMasterInfo($<HTMLDialogElement>("artistDialog"), master);
+      return;
+    }
     const style = findStyle(styleSelect.value);
     if (!style) return;
     showArtistInfo($<HTMLDialogElement>("artistDialog"), style, {
@@ -868,6 +942,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(".artist-info"
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
   showStyleHint();
+  updateButtons();
 });
 
 // ---- medium and paper (override the style's defaults) ----
@@ -901,7 +976,7 @@ async function init() {
   try {
     config = { ...DEFAULT_CONFIG, ...(await api<Partial<PublicConfig>>("/api/config")) };
     const saved = localStorage.getItem(STYLE_KEY);
-    styleSelect.value = findStyle(saved) ? saved! : findStyle(config.defaultStyle) ? config.defaultStyle : STYLES[0].id;
+    styleSelect.value = findStyle(saved) || findMaster(saved) ? saved! : findStyle(config.defaultStyle) ? config.defaultStyle : STYLES[0].id;
     showStyleHint();
     setStatus(`Ready · ${config.canvasWidth}×${config.canvasHeight}${config.model ? ` · ${config.model}` : ""}`);
   } catch (err) {

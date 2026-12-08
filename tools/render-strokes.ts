@@ -7,6 +7,7 @@
  * server's resolution): --style <id> (the persona's medium and texture),
  * --medium <name>, --texture <0..1>, --load <0..1>, --paper <smooth|cold|rough>.
  * --force-medium <name> overrides the medium of every stroke.
+ * --master <id> reads master strokes ({ brush, tone, ... }) and paints on the master's paper.
  * Each file is a stroke array, a paint tool input ({ plan, strokes, done })
  * or a saved log ({ strokes }). Files are painted in order on one canvas.
  * Writes <outPrefix>.png (clean) and <outPrefix>-grid.png (with the 100 px
@@ -15,11 +16,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
 import { parseArgs } from "node:util";
-import { fillBackground, findStyle, isMedium, isPaper, paintingMaterials, type Paper, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
+import { expandMasterStroke, fillBackground, findMaster, findStyle, isMedium, isPaper, paintingMaterials, type Paper, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
 
 const W = Number(process.env.CANVAS_WIDTH ?? 1024);
 const H = Number(process.env.CANVAS_HEIGHT ?? 1024);
-const BG = process.env.BACKGROUND_COLOR ?? "#ffffff";
+let BG = process.env.BACKGROUND_COLOR ?? "#ffffff";
 const factory = ((w: number, h: number) => createCanvas(w, h)) as unknown as CanvasFactory;
 
 const { values: opt, positionals } = parseArgs({
@@ -31,6 +32,7 @@ const { values: opt, positionals } = parseArgs({
     texture: { type: "string" },
     load: { type: "string" },
     paper: { type: "string" },
+    master: { type: "string" },
   },
 });
 const [out, ...files] = positionals;
@@ -38,6 +40,9 @@ if (!out || files.length === 0) {
   console.error("usage: render-strokes [--style id] [--medium m] [--force-medium m] [--texture t] [--load l] [--paper p] <outPrefix> <strokes.json> [...]");
   process.exit(1);
 }
+const master = opt.master ? findMaster(opt.master) : undefined;
+if (opt.master && !master) throw new Error(`unknown master ${opt.master}`);
+if (master) BG = master.background;
 const style = opt.style ? findStyle(opt.style) : undefined;
 if (opt.style && !style) throw new Error(`unknown style ${opt.style}`);
 for (const m of [opt.medium, opt["force-medium"]]) if (m && !isMedium(m)) throw new Error(`unknown medium ${m}`);
@@ -47,7 +52,7 @@ const defaults = {
   medium: (opt.medium as Medium | undefined) ?? materials?.medium,
   texture: opt.texture !== undefined ? Number(opt.texture) : materials?.texture,
   load: opt.load !== undefined ? Number(opt.load) : undefined,
-  paper: (opt.paper as Paper | undefined) ?? materials?.paper,
+  paper: (opt.paper as Paper | undefined) ?? (master?.paper as Paper | undefined) ?? materials?.paper,
 };
 const canvas = createCanvas(W, H);
 const ctx = canvas.getContext("2d");
@@ -57,6 +62,10 @@ for (const f of files) {
   // A paint tool input may carry a call-level medium.
   const callMedium = !Array.isArray(raw) && isMedium(raw.medium) ? raw.medium : undefined;
   if (!Array.isArray(raw)) raw = raw.strokes;
+  if (master) {
+    const counts = new Map<string, number>();
+    raw = raw.flatMap((s: unknown, i: number) => expandMasterStroke(master, s, (m) => console.log(`  stroke ${i + 1}: ${m}`), counts));
+  }
   if (opt["force-medium"]) raw = raw.map((s: object) => ({ ...s, medium: opt["force-medium"] }));
   const r = sanitizeStrokes(raw, {
     canvasWidth: W,
