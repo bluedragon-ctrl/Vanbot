@@ -37,7 +37,6 @@ const buttons = {
   send: $<HTMLButtonElement>("send"),
   stop: $<HTMLButtonElement>("stop"),
   undo: $<HTMLButtonElement>("undo"),
-  clear: $<HTMLButtonElement>("clear"),
   export: $<HTMLButtonElement>("export"),
   save: $<HTMLButtonElement>("save"),
   load: $<HTMLButtonElement>("load"),
@@ -47,7 +46,8 @@ const buttons = {
   repaint: $<HTMLButtonElement>("repaint"),
 };
 const modeHint = $<HTMLParagraphElement>("modeHint");
-const changeNote = $<HTMLParagraphElement>("changeNote");
+const settingsChoice = $<HTMLDivElement>("settingsChoice");
+const settingsSummary = $<HTMLDivElement>("settingsSummary");
 const loadFile = $<HTMLInputElement>("loadFile");
 const styleSelect = $<HTMLSelectElement>("style");
 const styleHint = $<HTMLParagraphElement>("styleHint");
@@ -82,8 +82,18 @@ let config: PublicConfig = DEFAULT_CONFIG;
 let history: InstructionRecord[] = [];
 /** Background the history's strokes are painted on (for Replay). */
 let background = DEFAULT_CONFIG.backgroundColor;
-/** Each undo entry restores the canvas and the history as they were before. */
-const undoStack: { image: ImageData; history: InstructionRecord[]; background: string }[] = [];
+/**
+ * The artist, medium and paper of a picture. They are chosen while the canvas
+ * is empty and stay fixed once something is painted, so every instruction of
+ * a picture is painted the same way. The selects hold them.
+ */
+interface PictureSettings {
+  style: string;
+  medium: string;
+  paper: string;
+}
+/** Each undo entry restores the canvas, the history and its settings as they were before. */
+const undoStack: { image: ImageData; history: InstructionRecord[]; background: string; settings: PictureSettings }[] = [];
 let busy = false;
 let abort: AbortController | null = null;
 const renderer = createBrushRenderer(browserCanvasFactory);
@@ -99,60 +109,71 @@ function updateButtons() {
   input.disabled = busy;
   buttons.stop.disabled = !busy;
   buttons.undo.disabled = busy || undoStack.length === 0;
-  buttons.clear.disabled = busy;
   buttons.load.disabled = busy;
   buttons.save.disabled = busy || history.length === 0;
   buttons.replay.disabled = busy || history.length === 0;
-  styleSelect.disabled = busy;
-  mediumSelect.disabled = busy;
-  paperSelect.disabled = busy;
   buttons.next.hidden = !drawSpeed().manual;
   buttons.next.disabled = !waitingForNext;
   buttons.next.classList.toggle("waiting", waitingForNext);
 
-  // Once there is a picture, the main button edits it and New picture starts over.
+  // An empty canvas is a new picture: choose the artist, medium and paper,
+  // then Paint. Once something is painted they are fixed and Edit changes the
+  // picture; New picture starts over.
   const hasPicture = history.length > 0;
+  styleSelect.disabled = busy;
+  mediumSelect.disabled = busy;
+  paperSelect.disabled = busy;
+  settingsChoice.hidden = hasPicture;
+  settingsSummary.hidden = !hasPicture;
+  settingsSummary.querySelector(".settings-text")!.textContent = describeSettings();
   buttons.send.textContent = hasPicture ? "Edit" : "Paint";
-  buttons.send.title = hasPicture ? "Change the current picture (Enter)" : "Paint a picture (Enter)";
-  buttons.newPicture.hidden = !hasPicture;
-  buttons.newPicture.disabled = busy;
-  buttons.repaint.disabled = busy || !history.some((r) => r.instruction);
+  buttons.send.title = hasPicture ? "Change the current picture (Enter)" : "Paint a new picture (Enter)";
+  buttons.newPicture.disabled = busy || !hasPicture;
+  buttons.repaint.hidden = repaintSource().length === 0;
+  buttons.repaint.disabled = busy;
   input.placeholder = hasPicture ? "e.g. add a boat, make it night" : "e.g. paint a sunset over the sea";
   modeHint.textContent = hasPicture
-    ? "Edit changes the current picture. New picture starts again on a blank canvas."
-    : "Tell the painter what to paint.";
-  updateChangeNote();
+    ? "Edit changes the current picture. New picture starts again with a blank canvas and a new artist, medium and paper."
+    : "New picture: choose the artist, medium and paper, then tell the painter what to paint.";
 }
 
-/** The artist, medium and paper chosen now, e.g. "Impressionist, oil, rough paper". */
+function currentSettings(): PictureSettings {
+  return { style: styleSelect.value, medium: mediumSelect.value, paper: paperSelect.value };
+}
+
+/** Show a picture's settings in the selects (not saved as the person's defaults). */
+function applySettings(s: Partial<PictureSettings>) {
+  if (s.style !== undefined && findStyle(s.style)) styleSelect.value = s.style;
+  if (s.medium !== undefined) mediumSelect.value = isMedium(s.medium) ? s.medium : "";
+  if (s.paper !== undefined) paperSelect.value = isPaper(s.paper) ? s.paper : "";
+  showStyleHint();
+}
+
+/** The picture's artist, medium and paper, e.g. "Impressionist · oil · rough paper". */
 function describeSettings() {
-  const parts = [findStyle(styleSelect.value)?.name ?? styleSelect.value];
-  if (mediumSelect.value) parts.push(mediumSelect.value);
-  if (paperSelect.value) parts.push(`${paperSelect.value} paper`);
-  return parts.join(", ");
+  const style = findStyle(styleSelect.value);
+  const medium = mediumSelect.value || style?.defaultMedium || "digital";
+  const paper = paperSelect.value || defaultPaper().paper;
+  return `${style?.name ?? styleSelect.value} · ${medium} · ${paper} paper`;
+}
+
+/** The paper used when the person picks none, and where it comes from. */
+function defaultPaper(): { paper: string; source: string } {
+  const style = findStyle(styleSelect.value);
+  // The artist's own paper in its own medium, else the medium's; the server setting wins over both.
+  const chosen = isMedium(mediumSelect.value) ? mediumSelect.value : undefined;
+  if (config.paperTexture) return { paper: config.paperTexture, source: "Server" };
+  const paper = style ? paintingMaterials(style, chosen).paper : "smooth";
+  return { paper, source: chosen && chosen !== style?.defaultMedium ? "Medium" : "Artist" };
 }
 
 /**
- * When the artist, medium or paper differ from the last instruction's, explain
- * that an edit only paints the new strokes that way.
+ * Instructions Repaint last can paint again: right after New picture (the
+ * canvas is still empty), the instructions of the picture before it.
  */
-function updateChangeNote() {
-  const last = history.at(-1);
-  const changed: string[] = [];
-  // Records from old stroke files may not know their settings: compare only what is known.
-  if (last?.style !== undefined && last.style !== styleSelect.value) {
-    changed.push(`the artist ${findStyle(styleSelect.value)?.name ?? styleSelect.value}`);
-  }
-  if (last?.medium !== undefined && last.medium !== mediumSelect.value) {
-    changed.push(mediumSelect.value ? `${mediumSelect.value} paint` : "the artist's own medium");
-  }
-  if (last?.paper !== undefined && last.paper !== paperSelect.value) {
-    changed.push(paperSelect.value ? `${paperSelect.value} paper` : "the artist's own paper");
-  }
-  changeNote.hidden = busy || changed.length === 0;
-  changeNote.textContent =
-    `Edit paints only the new strokes with ${changed.join(" and ")}. What is already painted stays as it is ` +
-    "unless you ask to repaint it. To redo the whole picture this way, use Repaint in this style.";
+function repaintSource(): string[] {
+  if (history.length > 0) return [];
+  return (undoStack.at(-1)?.history ?? []).map((r) => r.instruction).filter(Boolean);
 }
 
 /** Open/closed state of each instruction's notes the person toggled; untoggled, only the latest is open. */
@@ -199,8 +220,8 @@ function renderMessages() {
     const n = rec.steps.reduce((a, s) => a + s.length, 0);
     const meta = document.createElement("span");
     meta.className = "meta";
-    const styleName = rec.style && rec.style !== "classic" ? ` · ${findStyle(rec.style)?.name ?? rec.style}` : "";
-    meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}${styleName}`;
+    // The artist is the picture's (shown above the composer), so it is not repeated here.
+    meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}`;
     div.append(meta);
     messagesEl.append(div);
     if (rec.plans?.length) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
@@ -209,7 +230,12 @@ function renderMessages() {
 }
 
 function pushUndo() {
-  undoStack.push({ image: ctx.getImageData(0, 0, canvas.width, canvas.height), history: [...history], background });
+  undoStack.push({
+    image: ctx.getImageData(0, 0, canvas.width, canvas.height),
+    history: [...history],
+    background,
+    settings: currentSettings(),
+  });
   if (undoStack.length > MAX_UNDO) undoStack.shift();
 }
 
@@ -564,19 +590,15 @@ function tokensText(r: { usageIn: number; usageOut: number }) {
 }
 
 /**
- * Paint an instruction: as an edit of the current picture, or with `fresh`
- * as a new picture on a blank canvas (one undo entry brings the old one back).
+ * Paint an instruction: the first one of a new picture on the empty canvas,
+ * or an edit of the current picture. Either way with the picture's settings.
  */
-async function paintInstruction(instruction: string, fresh = false) {
+async function paintInstruction(instruction: string) {
   if (busy) return;
   busy = true;
   abort = new AbortController();
   const signal = abort.signal;
   pushUndo();
-  if (fresh) {
-    history = [];
-    clearCanvas();
-  }
   updateButtons();
 
   const r = await runInstruction(instruction, signal);
@@ -584,7 +606,7 @@ async function paintInstruction(instruction: string, fresh = false) {
   abort = null;
 
   if (r.total === 0 && (r.error || r.stopped)) {
-    // Nothing was painted: back to the picture as it was (also undoes the clear).
+    // Nothing was painted: back to the picture as it was.
     restoreUndo(undoStack.pop()!);
     if (r.error) input.value = instruction; // let the user retry easily
   }
@@ -602,27 +624,37 @@ function restoreUndo(entry: (typeof undoStack)[number]) {
   renderer.dry();
   history = entry.history;
   background = entry.background;
+  applySettings(entry.settings);
 }
 
 // ---- buttons ----
-/** Send the typed instruction: as an edit, or with `fresh` as a new picture. */
-function submitInstruction(fresh: boolean) {
+function submitInstruction() {
   const text = input.value.trim();
   if (!text || busy) return;
   input.value = "";
-  void paintInstruction(text, fresh);
+  void paintInstruction(text);
 }
 composer.addEventListener("submit", (e) => {
   e.preventDefault();
-  submitInstruction(false);
+  submitInstruction();
 });
-buttons.newPicture.addEventListener("click", () => submitInstruction(true));
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    // Ctrl+Enter starts a new picture (on an empty canvas it is the same as Enter).
-    submitInstruction(e.ctrlKey || e.metaKey);
+    submitInstruction();
   }
+});
+
+/** Start a new picture: blank canvas, no instructions, settings open to choose again. */
+buttons.newPicture.addEventListener("click", () => {
+  if (busy || history.length === 0) return;
+  pushUndo();
+  history = [];
+  clearCanvas();
+  renderMessages();
+  updateButtons();
+  setStatus("New picture · choose the artist, medium and paper (Undo brings the old picture back)");
+  styleSelect.focus();
 });
 
 buttons.stop.addEventListener("click", () => abort?.abort());
@@ -637,24 +669,26 @@ buttons.undo.addEventListener("click", () => {
   setStatus("Undone");
 });
 
+/**
+ * Repaint last: right after New picture, paint the previous picture's
+ * instructions again, in order, with the settings chosen for the new one.
+ */
 buttons.repaint.addEventListener("click", async () => {
-  const instructions = history.map((r) => r.instruction).filter(Boolean);
+  const instructions = repaintSource();
   if (busy || instructions.length === 0) return;
-  const skipped = history.length - instructions.length;
+  const skipped = undoStack.at(-1)!.history.length - instructions.length;
   const n = instructions.length;
   const ok = confirm(
-    `Repaint ${n} instruction${n === 1 ? "" : "s"} on a blank canvas as ${describeSettings()}?\n\n` +
+    `Repaint the last picture's ${n} instruction${n === 1 ? "" : "s"} as ${describeSettings()}?\n\n` +
       "The painter paints them anew, so the picture will come out different" +
       (skipped ? ` and ${skipped} loaded stroke set${skipped === 1 ? "" : "s"} without an instruction will be left out` : "") +
-      ". Undo brings the current picture back.",
+      ". Undo brings the last picture back.",
   );
   if (!ok) return;
   busy = true;
   abort = new AbortController();
   const signal = abort.signal;
   pushUndo();
-  history = [];
-  clearCanvas();
   updateButtons();
 
   const sum: RunResult = { total: 0, usageIn: 0, usageOut: 0, steps: 0, error: null, stopped: false };
@@ -673,24 +707,14 @@ buttons.repaint.addEventListener("click", async () => {
   }
   busy = false;
   abort = null;
-  if (sum.total === 0) restoreUndo(undoStack.pop()!); // nothing painted: keep the old picture
+  if (sum.total === 0) restoreUndo(undoStack.pop()!); // nothing painted: still the empty new picture
   renderMessages();
   updateButtons();
 
   const progress = `${finished}/${n} instructions · ${sum.total} strokes${tokensText(sum)}`;
   if (sum.error) setStatus(`${sum.error} (repainted ${progress})`, true);
-  else if (sum.stopped) setStatus(`Repaint stopped · ${progress}${sum.total ? " (Undo brings the old picture back)" : ""}`);
-  else setStatus(`Repainted · ${progress} (Undo brings the old picture back)`);
-});
-
-buttons.clear.addEventListener("click", () => {
-  if (busy) return;
-  pushUndo();
-  history = [];
-  clearCanvas();
-  renderMessages();
-  updateButtons();
-  setStatus("Cleared (Undo brings it back)");
+  else if (sum.stopped) setStatus(`Repaint stopped · ${progress}`);
+  else setStatus(`Repainted · ${progress}`);
 });
 
 buttons.export.addEventListener("click", () => {
@@ -726,10 +750,13 @@ loadFile.addEventListener("change", async () => {
   pushUndo();
   const isLog = parsed.background !== undefined;
   if (isLog) {
-    // A full log replaces the painting.
+    // A full log replaces the painting, with its settings (from its first
+    // instruction; old logs that do not record them keep the current ones).
     history = [];
     background = parsed.background!;
     fillBackground(ctx, background);
+    const first = parsed.instructions.find((r) => r.style !== undefined);
+    if (first) applySettings({ style: first.style, medium: first.medium ?? "", paper: first.paper ?? "" });
   }
   let total = 0;
   let dropped = 0;
@@ -824,25 +851,23 @@ function showStyleHint() {
   styleHint.textContent = style?.description ?? "";
   // The first option of Medium / Paper follows the style.
   mediumSelect.options[0].text = `Artist (${style?.defaultMedium ?? "digital"})`;
-  // The default paper depends on the medium: the artist's own paper in its own medium, else the medium's.
-  const chosen = isMedium(mediumSelect.value) ? mediumSelect.value : undefined;
-  const paper = config.paperTexture || (style ? paintingMaterials(style, chosen).paper : "smooth");
-  const source = config.paperTexture ? "Server" : chosen && chosen !== style?.defaultMedium ? "Medium" : "Artist";
+  const { paper, source } = defaultPaper();
   paperSelect.options[0].text = `${source} (${paper})`;
 }
-$<HTMLButtonElement>("artistInfo").addEventListener("click", () => {
-  const style = findStyle(styleSelect.value);
-  if (!style) return;
-  showArtistInfo($<HTMLDialogElement>("artistDialog"), style, {
-    medium: isMedium(mediumSelect.value) ? mediumSelect.value : undefined,
-    paper: isPaper(paperSelect.value) ? paperSelect.value : undefined,
-    serverPaper: isPaper(config.paperTexture) ? config.paperTexture : undefined,
+for (const button of document.querySelectorAll<HTMLButtonElement>(".artist-info")) {
+  button.addEventListener("click", () => {
+    const style = findStyle(styleSelect.value);
+    if (!style) return;
+    showArtistInfo($<HTMLDialogElement>("artistDialog"), style, {
+      medium: isMedium(mediumSelect.value) ? mediumSelect.value : undefined,
+      paper: isPaper(paperSelect.value) ? paperSelect.value : undefined,
+      serverPaper: isPaper(config.paperTexture) ? config.paperTexture : undefined,
+    });
   });
-});
+}
 styleSelect.addEventListener("change", () => {
   localStorage.setItem(STYLE_KEY, styleSelect.value);
   showStyleHint();
-  updateChangeNote();
 });
 
 // ---- medium and paper (override the style's defaults) ----
@@ -866,11 +891,9 @@ if (isPaper(savedPaper)) paperSelect.value = savedPaper;
 mediumSelect.addEventListener("change", () => {
   localStorage.setItem(MEDIUM_KEY, mediumSelect.value);
   showStyleHint();
-  updateChangeNote();
 });
 paperSelect.addEventListener("change", () => {
   localStorage.setItem(PAPER_KEY, paperSelect.value);
-  updateChangeNote();
 });
 
 // ---- startup ----
