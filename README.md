@@ -19,7 +19,7 @@ animate each stroke as it arrives ◀─ NDJSON ── each complete stroke, san
 done = false? → next step with the new canvas and the reply (up to MAX_STEPS_PER_INSTRUCTION)
 ```
 
-- `packages/paint` (`@vanbot/paint`): the self-contained painting engine, meant to be reusable in other projects: stroke schema (zod), sanitizing, arc-length Bézier sampling (bezier-js), the brush renderer, media effects, paper textures and seeded noise. It uses no DOM globals and knows nothing about Claude or the app: the renderer takes a 2D context and a canvas factory, so it also runs in Node with `@napi-rs/canvas` or `skia-canvas`.
+- `packages/paint` (`@vanbot/paint`): the self-contained painting engine, meant to be reusable in other projects: stroke schema (zod), sanitizing, arc-length Bézier sampling (bezier-js), the brush renderer, media effects, paper textures and seeded noise. Its public API (`src/index.ts`) is the stroke format, sanitizing, the renderer, media and papers; the effect passes (`src/effects/`), masks and noise are internal. It uses no DOM globals and knows nothing about Claude or the app: the renderer takes a 2D context and a canvas factory, so it also runs in Node with `@napi-rs/canvas` or `skia-canvas`.
 - `packages/shared`: app code shared by server and client: API types, artist personas, figure guidance and the streaming JSON scanner. It re-exports `@vanbot/paint`, so the app imports everything from `@vanbot/shared`.
 - `packages/server`: Node + Hono + `@anthropic-ai/sdk`. It is stateless; the client holds all state.
 - `packages/client`: Vite + vanilla TypeScript. The chat UI is at `/`, and a brush test page that works without the API is at `/test.html`.
@@ -109,7 +109,7 @@ interface Stroke {
 
 The `paint` tool input may also carry a call-level `medium` for all its strokes.
 
-No `segments` means a single stamp (dot, filled circle, filled square, leaf). A segment without `c1`/`c2` is a straight line. See `examples/` for stroke files; paste them into `/test.html` or load them with "Load strokes".
+No `segments` means a single stamp (dot, filled circle, filled square, leaf). A segment without `c1`/`c2` is a straight line. See `examples/` for stroke files; paste them into `/test.html` or load them with "Load strokes". A stroke keeps at most 64 segments and a path of at most 4 × the larger canvas side (measured along the control points); sanitizing drops the rest, so one runaway stroke cannot freeze the renderer.
 
 ## Using the app
 

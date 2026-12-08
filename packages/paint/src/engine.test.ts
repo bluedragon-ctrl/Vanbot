@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeStamps, pathLength, stampSpacing } from "./sampling.js";
 import { sanitizeStroke, sanitizeStrokes } from "./sanitize.js";
+import { MAX_SEGMENTS } from "./schema.js";
 import { createBrushRenderer, tipCoverage } from "./brush.js";
 import type { CanvasFactory, Context2DLike } from "./canvas-types.js";
 import type { SanitizedStroke } from "./schema.js";
@@ -73,6 +74,28 @@ describe("arc-length sampling", () => {
 });
 
 describe("sanitizing", () => {
+  it("keeps at most MAX_SEGMENTS segments", () => {
+    const segments = Array.from({ length: 300 }, (_, i) => ({ end: [10 + (i % 2) * 5, 10] }));
+    const s = sanitizeStroke({ color: "#000", width: 5, start: [10, 10], segments }, opts)!;
+    expect(s.segments).toHaveLength(MAX_SEGMENTS);
+  });
+
+  it("drops segments past the path length budget (but keeps the first)", () => {
+    const zigzag = Array.from({ length: 40 }, (_, i) => ({ end: [i % 2 ? 100 : 900, 400] }));
+    const s = sanitizeStroke({ color: "#000", width: 5, start: [100, 400], segments: zigzag }, opts)!;
+    // Default budget: 4 × 1000 px = 5 legs of 800 px.
+    expect(s.segments).toHaveLength(5);
+    expect(pathLength(s)).toBeLessThanOrEqual(4000);
+    const one = sanitizeStroke({ color: "#000", width: 5, start: [0, 0], segments: [{ end: [1000, 800] }] }, { ...opts, maxPathLength: 10 })!;
+    expect(one.segments).toHaveLength(1);
+    // Curves count by their control polygon.
+    const curve = sanitizeStroke(
+      { color: "#000", width: 5, start: [0, 0], segments: [{ c1: [0, 500], c2: [500, 500], end: [500, 0] }, { end: [0, 0] }] },
+      { ...opts, maxPathLength: 1600 },
+    )!;
+    expect(curve.segments).toHaveLength(1);
+  });
+
   it("fills in defaults", () => {
     const s = sanitizeStroke({ color: "#ABC", width: 5, start: [1, 2] }, opts)!;
     expect(s).toEqual({

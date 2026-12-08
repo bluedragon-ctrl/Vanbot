@@ -15,6 +15,12 @@ export type BrushShape = (typeof BRUSH_SHAPES)[number];
 
 export type Point = [number, number];
 
+/**
+ * Most segments a stroke keeps; sanitizing drops the rest. Render cost grows
+ * with path length, so one runaway stroke must not freeze the renderer.
+ */
+export const MAX_SEGMENTS = 64;
+
 const num = z.number(); // zod 4 rejects NaN and +/-Infinity
 
 export const PointSchema = z.tuple([num, num]);

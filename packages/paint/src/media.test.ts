@@ -345,6 +345,37 @@ describe("wet-in-wet", () => {
     expect(Buffer.compare(Buffer.from(dryDrop), Buffer.from(nextStep))).toBe(0);
   });
 
+  it("keeps the wet paper of each canvas apart", () => {
+    const [w, d] = sanitizeStrokes([wash, { ...drop, wet: true }], { canvasWidth: 200, canvasHeight: 200 }).strokes;
+    const r = createBrushRenderer(factory);
+    const a = createCanvas(200, 200).getContext("2d");
+    const b = createCanvas(200, 200).getContext("2d");
+    fillBackground(a as never, "#ffffff");
+    fillBackground(b as never, "#ffffff");
+    r.renderStroke(a as never, w); // wets canvas a only
+    r.renderStroke(b as never, d); // canvas b is dry: no bleed
+    const alone = paint([{ ...drop, wet: true }]);
+    expect(Buffer.compare(Buffer.from(b.getImageData(0, 0, 200, 200).data), Buffer.from(alone))).toBe(0);
+    // ...while on canvas a the same stroke still bleeds into the wash.
+    r.renderStroke(a as never, d);
+    expect(Buffer.compare(Buffer.from(a.getImageData(0, 0, 200, 200).data), Buffer.from(paint([wash, { ...drop, wet: true }])))).toBe(0);
+  });
+
+  it("dries every canvas on dry()", () => {
+    const [w, d] = sanitizeStrokes([wash, { ...drop, wet: true }], { canvasWidth: 200, canvasHeight: 200 }).strokes;
+    const r = createBrushRenderer(factory);
+    const a = createCanvas(200, 200).getContext("2d");
+    const b = createCanvas(200, 200).getContext("2d");
+    for (const ctx of [a, b]) {
+      fillBackground(ctx as never, "#ffffff");
+      r.renderStroke(ctx as never, w);
+    }
+    r.dry();
+    for (const ctx of [a, b]) r.renderStroke(ctx as never, d);
+    const dried = paint([wash, { ...drop, wet: true }], [1]);
+    for (const ctx of [a, b]) expect(Buffer.compare(Buffer.from(ctx.getImageData(0, 0, 200, 200).data), Buffer.from(dried))).toBe(0);
+  });
+
   it("renders a partial wet stroke as a prefix and leaves the paper wet only once complete", () => {
     const c = createCanvas(200, 200);
     const ctx = c.getContext("2d");
