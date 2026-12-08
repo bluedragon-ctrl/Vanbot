@@ -49,7 +49,8 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `npm run dev` | API server (tsx watch) and Vite dev server together; Vite proxies `/api` to the server. Open http://localhost:5173. |
 | `npm run build` | Builds `paint`, then `shared`, then the client (to `packages/client/dist`), then the server (to `packages/server/dist`). |
 | `npm start` | Production: one server on `PORT` serving both the built client and the API. Run `npm run build` first. |
-| `npm test` | Unit tests (vitest) for `paint` and `shared`. |
+| `npm test` | Unit tests (vitest) for `paint` and `shared`, including visual regression tests that compare every medium with reference PNGs in `packages/paint/src/__fixtures__/visual/`. |
+| `npm run test:visual:update -w @vanbot/paint` | Rewrites those reference PNGs after an intended change to the look. Check the new images before committing them. On a mismatch the test writes the actual image and a diff to `packages/paint/visual-out/`. |
 | `npm run typecheck` | Type-checks all packages. |
 | `npm run smoke -w @vanbot/server` | One real paint call using the `.env` settings. |
 | `npm run render -- [--style id] [--medium m] <out> a.json [b.json ...]` | Renders stroke files headlessly in Node with the brush engine; writes `<out>.png` and `<out>-grid.png`. Options set effect defaults like the server does (see Paint media). |

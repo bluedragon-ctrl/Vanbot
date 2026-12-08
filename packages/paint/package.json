@@ -15,7 +15,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:visual:update": "UPDATE_VISUAL=1 vitest run src/visual.test.ts"
   },
   "dependencies": {
     "bezier-js": "^6.1.4",
