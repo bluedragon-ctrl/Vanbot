@@ -127,7 +127,7 @@ export function sanitizeStrokes(input: unknown, opts: SanitizeOptions): Sanitize
     if (s) strokes.push(s);
     else dropped++;
   }
-  const max = opts.maxStrokes ?? Infinity;
+  const max = Math.max(0, Math.floor(opts.maxStrokes ?? Infinity));
   const truncated = Math.max(0, strokes.length - max);
   if (truncated > 0) strokes.length = max;
   return { strokes, dropped, truncated };

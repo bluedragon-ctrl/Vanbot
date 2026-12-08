@@ -155,6 +155,14 @@ describe("sanitizing", () => {
     expect(res.truncated).toBe(6);
   });
 
+  it("treats a fractional or negative maxStrokes as a whole count >= 0", () => {
+    const many = Array.from({ length: 5 }, () => ({ color: "#000000", width: 5, start: [0, 0] }));
+    expect(sanitizeStrokes(many, { ...opts, maxStrokes: 2.5 }).strokes).toHaveLength(2);
+    const none = sanitizeStrokes(many, { ...opts, maxStrokes: -1 });
+    expect(none.strokes).toHaveLength(0);
+    expect(none.truncated).toBe(5);
+  });
+
   it("handles non-array input", () => {
     expect(sanitizeStrokes(undefined, opts).strokes).toEqual([]);
     expect(sanitizeStrokes({}, opts).dropped).toBe(1);
