@@ -34,6 +34,8 @@ cp .env.example .env      # then put your API key in .env
 npm run dev               # server on :8787, client on http://localhost:5173
 ```
 
+On Windows you can instead double-click `start.bat` in the repo root. It checks Node, runs `npm install` on the first run and after `package-lock.json` changes, creates `.env` from `.env.example` and opens it in Notepad for the key, starts `npm run dev` and opens http://localhost:5173 in the browser. `start.bat test` opens the brush test page (`/test.html`) instead, which needs no API key. Stop it with Ctrl+C or by closing the window.
+
 Get an API key at <https://platform.claude.com/> and set `ANTHROPIC_API_KEY` in `.env`. The key lives only in `.env`, which git ignores; never commit it.
 
 To check the API setup with one real request (costs one small call):
