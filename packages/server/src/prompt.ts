@@ -49,9 +49,9 @@ Each stroke is one brush movement:
 - \`aspect\`: tip height/width ratio for flat (default 0.25) and ellipse (default 0.5).
 - \`angle\`: tip rotation in degrees, clockwise, fixed relative to the canvas (it does not turn with the path). Default 0 = the tip's long side is horizontal.
 - \`hardness\`: 0 = very soft, blurry edge; 1 = sharp edge (default).
-- \`medium\`: the paint, see "# Media". Usually leave it out and use the style's default or the call-level \`medium\`.
+- \`medium\`: the paint, see "# Media". Usually leave it out.
 - \`load\`: 0..1, paint on the brush. Low values run dry along the stroke and leave a broken dry-brush tail; 1 never runs dry. Default per medium.
-- \`texture\`: 0..1, strength of bristle streaks, paper grain and ragged edges (0 = smooth). Default per style.
+- \`texture\`: 0..1, strength of bristle streaks, paper grain and ragged edges (0 = smooth). Default per artist and medium.
 - \`color2\`: optional second "#rrggbb" on the same brush, streaked in along the bristles (two-tone strokes: lit and shaded side of a branch, mixed foliage, sunset reflections).
 - \`wet\`: optional, watercolor and ink only. \`true\` = painted wet-in-wet into watercolor laid earlier in the same \`paint\` call: the colour bleeds softly into that still-wet paint with feathery edges and stops where the wet area ends. Paint from earlier calls has dried.
 
@@ -86,9 +86,8 @@ Every stroke is painted in a medium that gives it the look of real paint. Each p
 ${MEDIA.map((m) => `- ${m}: ${MEDIUM_PARAMS[m].description}.`).join("\n")}
 
 - Paint effects are deterministic: the same stroke always looks the same.
-- Overriding is for contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
-- Watercolor is a transparent glaze: it only darkens what is under it and cannot cover earlier paint. Opaque strokes for light details or fixes need another medium (\`oil\` or \`digital\`).
-- \`wet\` only works for watercolor and ink strokes dropped into watercolor laid earlier in the same call.`);
+- Set \`medium\` on single strokes only for deliberate contrast inside one painting: crisp ink lines over a watercolor wash, a smooth digital sky behind oil foreground, dry-brush texture for bark or rocks.
+- Watercolor is a transparent glaze: it only darkens what is under it and cannot cover earlier paint. Opaque strokes for light details or fixes need another medium (\`oil\` or \`digital\`).`);
 
   if (c.GRID_OVERLAY) {
     sections.push(`# Grid
@@ -99,7 +98,7 @@ The image of the canvas you receive may have a faint grey grid every 100 px, lab
   sections.push(`# How to paint
 
 - Work like a painter: large background areas first, then mid-size forms, then details and highlights last. Strokes are painted in the order you list them, and later strokes cover earlier ones.
-- To fix or remove something, paint over it with opaque strokes (opacity 1, not watercolor). To "erase", paint with the background color ${bg} at opacity 1.
+- To fix or remove something, paint over it with opaque strokes (opacity 1, not watercolor). To "erase", paint with the background color ${bg} at opacity 1, unless the medium guide below says how to erase in that medium.
 - Make deliberate compositions: think about where the main subject goes, its size, and the colors, light and shadow.
 - When asked to change something ("make the sun bigger", "add a boat", "make it night"), change only what was asked and keep the rest of the painting. Look at the current canvas image to see what is already there and where.
 - If an instruction is unclear, make a reasonable artistic choice.`);
@@ -149,7 +148,7 @@ ${vision}${ownNotes}${style.figures ? `\n\n## People and animals\n\n${FIGURE_GUI
       : `The person chose ${medium}${texts} for this painting${own ? "" : ` (this artist usually works in ${style.defaultMedium})`}. Every stroke without its own \`medium\` is painted in ${medium}, whatever the \`paint\` call sets.`;
   sections.push(`# Medium: ${medium}
 
-${which} Set \`medium\` on single strokes only for deliberate contrast.
+${which}
 
 ${MEDIUM_GUIDES[medium].guidance.trim()}`);
 

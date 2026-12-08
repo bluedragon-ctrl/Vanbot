@@ -103,7 +103,7 @@ interface Stroke {
   // Paint effects (all optional, see "Paint media" below)
   medium?: "digital" | "oil" | "dry" | "watercolor" | "ink" | "pastel" | "charcoal" | "pencil";
   load?: number;           // 0..1 paint on the brush; low = dry-brush tail. Default per medium
-  texture?: number;        // 0..1 bristle streaks / grain / ragged edges. Default per style or 0.5
+  texture?: number;        // 0..1 bristle streaks / grain / ragged edges. Default per artist (own medium) or medium
   color2?: string;         // second "#rrggbb" streaked in along the bristles
   wet?: boolean;           // watercolor / ink: wet-in-wet, bleeds into watercolor painted earlier in the same step
   seed?: number;           // extra seed for the texture pattern
@@ -160,10 +160,10 @@ Most artists also pick how they draw people and animals (`figures`, guidance in 
 |---|---|---|
 | academic | Classic, Detailed realist, Careful sketcher, Dramatic draughtsman | Observed proportions (7.5 heads), the head as an egg with features placed by measure, volumes, faces modelled in planes. |
 | naive | Naive / childlike, Folk painter | Big heads, figures built from a few simple shapes, dot eyes and rosy cheeks, patterned clothes, friendly animals. |
-| gestural | Impressionist, Airy lyricist, Quick sketcher | Line of action first, masses rather than outlines, features only as shadows, distant figures as dabs. |
-| illustrator | Dreamy pastel, Storybook illustrator | Stylised proportions (5–6 heads), expressive eyes and poses, flat fills, one shadow tone, outlines last. |
+| gestural | Impressionist, Airy lyricist, Dreamy pastel, Quick sketcher | Line of action first, masses rather than outlines, features only as shadows, distant figures as dabs. |
+| illustrator | Storybook illustrator | Stylised proportions (5–6 heads), expressive eyes and poses, flat fills, one shadow tone, outlines last. |
 
-The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, `vision`, optional figure approach, default medium, optional `own` texture / paper / notes). The prompt carries only what applies: own notes only in the artist's own medium, figure guidance only if the artist has it, and the rule for joining artist and medium only when you chose another medium. To add one, add an entry there; the UI menu and the server pick it up automatically. Keep the `vision` free of medium names and medium technique (a test checks it); technique belongs in `media-guides.ts`. `npm run dump-prompts -- <dir> 3 all` writes the prompt for every artist × medium pair.
+The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, `vision`, optional figure approach, default medium, optional `own` texture / paper / notes). The prompt carries only what applies: own notes only in the artist's own medium, figure guidance only if the artist has it, and the rule for joining artist and medium only when you chose another medium. To add one, add an entry there; the UI menu and the server pick it up automatically. Keep the `vision` free of medium names and medium technique (a test checks it); technique belongs in `media-guides.ts`. Each fact lives in one place: a medium guide holds only technique (stroke values, layering, fixing; not composition or focus, which are the artist's), does not repeat the look of the medium from the base prompt's list of media, and an artist's `own.notes` hold only what its medium guide does not already say. `npm run dump-prompts -- <dir> 3 all` writes the prompt for every artist × medium pair.
 
 ## Paint media
 
