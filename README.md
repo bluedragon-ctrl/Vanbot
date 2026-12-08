@@ -34,6 +34,8 @@ cp .env.example .env      # then put your API key in .env
 npm run dev               # server on :8787, client on http://localhost:5173
 ```
 
+On Windows you can instead double-click `start.bat` in the repo root. It checks Node, runs `npm install` on the first run and after `package-lock.json` changes, creates `.env` from `.env.example` and opens it in Notepad for the key, starts `npm run dev` and opens http://localhost:5173 in the browser. `start.bat test` opens the brush test page (`/test.html`) instead, which needs no API key. Stop it with Ctrl+C or by closing the window.
+
 Get an API key at <https://platform.claude.com/> and set `ANTHROPIC_API_KEY` in `.env`. The key lives only in `.env`, which git ignores; never commit it.
 
 To check the API setup with one real request (costs one small call):
@@ -49,7 +51,8 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `npm run dev` | API server (tsx watch) and Vite dev server together; Vite proxies `/api` to the server. Open http://localhost:5173. |
 | `npm run build` | Builds `paint`, then `shared`, then the client (to `packages/client/dist`), then the server (to `packages/server/dist`). |
 | `npm start` | Production: one server on `PORT` serving both the built client and the API. Run `npm run build` first. |
-| `npm test` | Unit tests (vitest) for `paint` and `shared`. |
+| `npm test` | Unit tests (vitest) for `paint` and `shared`, including visual regression tests that compare every medium with reference PNGs in `packages/paint/src/__fixtures__/visual/`. |
+| `npm run test:visual:update -w @vanbot/paint` | Rewrites those reference PNGs after an intended change to the look. Check the new images before committing them. On a mismatch the test writes the actual image and a diff to `packages/paint/visual-out/`. |
 | `npm run typecheck` | Type-checks all packages. |
 | `npm run smoke -w @vanbot/server` | One real paint call using the `.env` settings. |
 | `npm run render -- [--style id] [--medium m] <out> a.json [b.json ...]` | Renders stroke files headlessly in Node with the brush engine; writes `<out>.png` and `<out>-grid.png`. Options set effect defaults like the server does (see Paint media). |
