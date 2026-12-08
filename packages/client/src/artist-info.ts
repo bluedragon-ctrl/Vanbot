@@ -1,4 +1,4 @@
-import { FIGURE_GUIDANCE, MEDIUM_GUIDES, MEDIUM_PARAMS, paintingMaterials, type Medium, type Paper, type StylePersona } from "@vanbot/shared";
+import { FIGURE_GUIDANCE, MEDIUM_GUIDES, MEDIUM_PARAMS, paintingMaterials, type Master, type Medium, type Paper, type StylePersona } from "@vanbot/shared";
 
 /**
  * The artist's setup in a popup: what the painter is told about the artist,
@@ -33,6 +33,42 @@ export function showArtistInfo(
   details(body, `Medium guide: ${m.medium}`, `${look[0].toUpperCase()}${look.slice(1)}.\n${MEDIUM_GUIDES[m.medium].guidance}`);
   if (style.figures) details(body, `People and animals: ${style.figures}`, FIGURE_GUIDANCE[style.figures]);
 
+  dialog.showModal();
+}
+
+/** A master's setup in the same popup: its brushes, tones and steps. */
+export function showMasterInfo(dialog: HTMLDialogElement, master: Master) {
+  const body = dialog.querySelector<HTMLElement>(".artist-info-body")!;
+  body.replaceChildren();
+  dialog.querySelector(".artist-info-title")!.textContent = `Master ${master.name}`;
+  body.append(el("p", "hint", `${master.description}. You name only the subject; the master decides everything else and paints one sheet per subject.`));
+
+  const facts = el("dl", "artist-facts");
+  fact(facts, "Medium", `${master.medium} on ${master.paper} paper (${master.background})`);
+  fact(facts, "Steps", master.phases.map((p) => p.name).join(" → "));
+  fact(facts, "Strokes", `${master.strokesPerSheet[0]}–${master.strokesPerSheet[1]} per sheet`);
+  body.append(facts);
+
+  body.append(el("h3", undefined, "Brushes"));
+  const brushes = el("ul");
+  for (const b of master.brushes) brushes.append(el("li", undefined, `${b.name}: ${b.use}.`));
+  body.append(brushes);
+
+  body.append(el("h3", undefined, "Inks"));
+  const tones = el("ul", "master-tones");
+  for (const t of master.tones) {
+    const li = el("li");
+    const swatch = el("span", "swatch");
+    swatch.style.background = t.color;
+    swatch.style.opacity = String(Math.max(0.25, t.opacity));
+    li.append(swatch, `${t.name}: ${t.use}.`);
+    tones.append(li);
+  }
+  body.append(tones);
+
+  section(body, "Vision", master.vision);
+  details(body, "Technique", master.technique);
+  details(body, "Steps", master.phases.map((p, i) => `${i + 1}. ${p.text}`).join("\n"));
   dialog.showModal();
 }
 

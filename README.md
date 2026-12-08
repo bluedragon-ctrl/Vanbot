@@ -196,6 +196,22 @@ Most artists also pick how they draw people and animals (`figures`, guidance in 
 
 The personas are defined in `packages/shared/src/styles.ts` (id, name, one-line description, `vision`, optional figure approach, default medium, optional `own` texture / paper / notes). The prompt carries only what applies: own notes only in the artist's own medium, figure guidance only if the artist has it, and the rule for joining artist and medium only when you chose another medium. To add one, add an entry there; the UI menu and the server pick it up automatically. Keep the `vision` free of medium names and medium technique (a test checks it); technique belongs in `media-guides.ts`. Each fact lives in one place: a medium guide holds only technique (stroke values, layering, fixing; not composition or focus, which are the artist's), does not repeat the look of the medium from the base prompt's list of media, and an artist's `own.notes` hold only what its medium guide does not already say. `npm run dump-prompts -- <dir> 3 all` writes the prompt for every artist × medium pair.
 
+## Masters
+
+A master is a closed painting setup: you name only the **subject**, and the master decides everything else. Masters are listed under "Masters" in the Artist menu (and in the MCP `new_picture` form and `style` enum). Unlike an artist, a master:
+
+- has **its own system prompt** instead of the general one, so no general tip pulls against its style;
+- paints with a few **named brushes and tones**: a stroke is `{ brush, tone, width, widthEnd?, start, segments?, angle?, dry?, wet? }`, and the server expands brush and tone into a full stroke (tip, colour, opacity, hardness, texture, load, medium) and clamps the width to the brush's range. The model cannot pick a colour or a tip the master does not have;
+- fixes **medium, paper and paper colour** (the Medium and Paper menus are hidden);
+- has **its own steps** (phases), review questions and stroke budget;
+- paints **one sheet per subject** and does not retouch it: once a sheet is painted, the button becomes **New sheet** (the same subject again on blank paper; Undo brings the old sheet back), and over MCP `begin_instruction` on a finished sheet is refused with a hint to start a new one.
+
+| Master (id) | Medium | Character |
+| --- | --- | --- |
+| Bot'c (`botc`) | ink on warm paper `#f4efe2` | Classical Chinese ink painting: wolf-hair, goat-hair, side and leaf-vein brushes, the five ink tones (焦 浓 重 淡 清), cinnabar, pale indigo and ochre; a cinnabar seal with a carved glyph as the last mark. Three steps: intent and bones → leaves, washes and rhythm → accents and seal. A stroke is final: no eraser, no covering paint. |
+
+Masters are defined in `packages/shared/src/masters.ts`; their prompt and tool in `packages/server/src/master-prompt.ts`. `npm run render -- --master botc <out> <strokes.json> ...` renders master strokes without the API.
+
 ## Paint media
 
 Strokes are painted in a *medium* that makes them look like real paint instead of flat digital shapes. Presets live in `packages/paint/src/media.ts`; the model only picks `medium`, `load`, `texture`, `color2` and `wet`.

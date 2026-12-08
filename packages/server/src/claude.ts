@@ -1,18 +1,23 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  expandMasterStroke,
+  findMaster,
   findStyle,
   isMedium,
   isPaper,
   JsonObjectScanner,
+  masterSteps,
   paintingMaterials,
   sanitizeStroke,
   type PaintStreamItem,
   type PaintUsage,
   type SanitizedStroke,
   type StepTurn,
+  type Master,
 } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
+import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterStrokesPerStep } from "./master-prompt.js";
 import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, minSteps } from "./prompt.js";
 
 /**
@@ -61,7 +66,7 @@ export interface PaintArgs {
   totalStrokesSoFar: number;
   /** The earlier steps of this instruction's conversation, oldest first. */
   transcript?: StepTurn[];
-  /** Style persona id; unknown or missing ids use DEFAULT_STYLE. */
+  /** Style persona or master id; unknown or missing ids use DEFAULT_STYLE. */
   style?: string;
   /** Medium the person chose; replaces the style's default (and the model's call-level medium). */
   medium?: string;
@@ -120,15 +125,17 @@ const pngBlock = (data: string): Anthropic.ImageBlockParam => ({
  * Earlier turns are rebuilt byte for byte the same in every request, so the
  * conversation only grows (prompt caching, preserved thinking).
  */
-export function buildMessages(args: PaintArgs, c: ServerConfig): Anthropic.MessageParam[] {
+export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master): Anthropic.MessageParam[] {
   const turns = args.transcript ?? [];
-  const step = Math.min(args.step, c.MAX_STEPS_PER_INSTRUCTION);
+  const step = Math.min(args.step, master ? masterSteps(master) : c.MAX_STEPS_PER_INSTRUCTION);
   const firstStep = step - turns.length;
   if (firstStep < 1) throw new PaintError("Invalid request: the transcript is longer than the steps so far", 400);
   const images = [...turns.map((t) => t.image), args.imageBase64];
   let total = Math.max(0, args.totalStrokesSoFar - turns.reduce((a, t) => a + t.strokes, 0));
   const text = (k: number, afterOwnCall: boolean, cutOff?: boolean, warnings?: string[]) =>
-    buildInstructionText({
+    master
+      ? buildMasterStepText(master, { subject: args.instruction, step: k, totalStrokesSoFar: total, planField: c.PLAN_FIELD, afterOwnCall, cutOff, warnings })
+      : buildInstructionText({
       instruction: args.instruction,
       step: k,
       maxSteps: c.MAX_STEPS_PER_INSTRUCTION,
@@ -145,7 +152,8 @@ export function buildMessages(args: PaintArgs, c: ServerConfig): Anthropic.Messa
     {
       role: "user",
       content: [
-        { type: "text", text: buildHistoryText(args.previousInstructions) },
+        // A master paints one subject per sheet: there are no earlier instructions.
+        ...(master ? [] : [{ type: "text" as const, text: buildHistoryText(args.previousInstructions) }]),
         pngBlock(images[0]),
         { type: "text", text: text(firstStep, false) },
       ],
@@ -179,6 +187,13 @@ export function createPainter(c: ServerConfig) {
   const policy = modelPolicy(c.MODEL, c.THINKING_BUDGET, c.MAX_OUTPUT_TOKENS);
   const tool = buildPaintTool(c);
   const systemPrompt = buildSystemPrompt(c, { toolForced: policy.forceTool });
+  /** Each master's tool and system prompt, built once. */
+  const masterSetups = new Map<string, { tool: Anthropic.Tool; system: string }>();
+  const masterSetup = (m: Master) => {
+    let setup = masterSetups.get(m.id);
+    if (!setup) masterSetups.set(m.id, (setup = { tool: buildMasterPaintTool(c, m), system: buildMasterSystemPrompt(c, m, { toolForced: policy.forceTool }) }));
+    return setup;
+  };
 
   console.log(
     `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD} steps=${minSteps(c)}..${c.MAX_STEPS_PER_INSTRUCTION}${c.STEP_PHASES ? " phases" : ""}`,
@@ -191,8 +206,12 @@ export function createPainter(c: ServerConfig) {
    * still answer with a plain HTTP error.
    */
   async function* paint(args: PaintArgs, signal?: AbortSignal): AsyncGenerator<PaintStreamItem, PaintResult, void> {
-    const step = Math.min(args.step, c.MAX_STEPS_PER_INSTRUCTION);
-    const messages = buildMessages(args, c);
+    const master = findMaster(args.style);
+    const maxSteps = master ? masterSteps(master) : c.MAX_STEPS_PER_INSTRUCTION;
+    const minStepCount = master ? Math.min(master.minSteps, maxSteps) : minSteps(c);
+    const maxStrokes = master ? masterStrokesPerStep(c, master) : c.MAX_STROKES_PER_STEP;
+    const step = Math.min(args.step, maxSteps);
+    const messages = buildMessages(args, c, master);
 
     // Tools render before the system prompt, so the first breakpoint caches both.
     // The style block gets its own breakpoint, so switching styles still reuses
@@ -202,14 +221,16 @@ export function createPainter(c: ServerConfig) {
     const userPaper = isPaper(args.paper) ? args.paper : undefined;
     const materials = paintingMaterials(style, userMedium);
     const stylePrompt = buildPaintingPrompt(style, userMedium);
-    const system: Anthropic.TextBlockParam[] = [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }];
-    if (stylePrompt) system.push({ type: "text", text: stylePrompt, cache_control: { type: "ephemeral" } });
+    const system: Anthropic.TextBlockParam[] = master
+      ? [{ type: "text", text: masterSetup(master).system, cache_control: { type: "ephemeral" } }]
+      : [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }];
+    if (!master && stylePrompt) system.push({ type: "text", text: stylePrompt, cache_control: { type: "ephemeral" } });
 
     const params: Anthropic.MessageStreamParams = {
       model: c.MODEL,
       max_tokens: c.MAX_OUTPUT_TOKENS,
       system,
-      tools: [tool],
+      tools: [master ? masterSetup(master).tool : tool],
       tool_choice: policy.forceTool
         ? { type: "tool", name: PAINT_TOOL_NAME, disable_parallel_tool_use: true }
         : { type: "auto", disable_parallel_tool_use: true },
@@ -217,7 +238,7 @@ export function createPainter(c: ServerConfig) {
     };
     if (policy.thinking) params.thinking = policy.thinking;
 
-    const tag = `[paint step ${step}/${c.MAX_STEPS_PER_INSTRUCTION} style=${style.id}${messages.length > 1 ? ` turns=${(messages.length - 1) / 2}` : ""}]`;
+    const tag = `[paint step ${step}/${maxSteps} ${master ? `master=${master.id}` : `style=${style.id}`}${messages.length > 1 ? ` turns=${(messages.length - 1) / 2}` : ""}]`;
 
     // Effect defaults: stroke field → medium chosen by the person → call-level
     // medium → the artist's own medium; texture: the artist's own texture
@@ -230,8 +251,8 @@ export function createPainter(c: ServerConfig) {
     const sanitizeOptions = () => ({
       canvasWidth: c.CANVAS_WIDTH,
       canvasHeight: c.CANVAS_HEIGHT,
-      background: c.BACKGROUND_COLOR,
-      defaults: {
+      background: master?.background ?? c.BACKGROUND_COLOR,
+      defaults: master ? { medium: master.medium, paper: master.paper } : {
         medium: userMedium ?? (isMedium(callMedium) ? callMedium : materials.medium),
         texture: materials.texture,
         paper: userPaper ?? c.PAPER_TEXTURE ?? materials.paper,
@@ -243,17 +264,25 @@ export function createPainter(c: ServerConfig) {
     /** Strokes seen in the tool input so far, valid or not (for the notes' numbering). */
     let seen = 0;
     const warnings: string[] = [];
-    /** Sanitize one stroke from the tool input; null if it is dropped. */
-    const accept = (raw: unknown): SanitizedStroke | null => {
+    /** Brush use in this call (a master's per-call brush limits). */
+    const brushCounts = new Map<string, number>();
+    /**
+     * Sanitize one stroke from the tool input; [] if it is dropped. A
+     * master's stroke is first expanded from its brush and tone (a seal into
+     * several strokes); the stroke limit counts the model's strokes.
+     */
+    const accept = (raw: unknown): SanitizedStroke[] => {
       const n = ++seen;
-      const stroke = sanitizeStroke(raw, sanitizeOptions(), (m) => warnings.push(`stroke ${n}: ${m}`));
-      if (!stroke) dropped++;
-      else if (emitted >= c.MAX_STROKES_PER_STEP) truncated++;
+      const warn = (m: string) => warnings.push(`stroke ${n}: ${m}`);
+      const plain = master ? expandMasterStroke(master, raw, warn, brushCounts) : [raw];
+      const strokes = plain.flatMap((p) => sanitizeStroke(p, sanitizeOptions(), warn) ?? []);
+      if (strokes.length === 0) dropped++;
+      else if (emitted >= maxStrokes) truncated++;
       else {
         emitted++;
-        return stroke;
+        return strokes;
       }
-      return null;
+      return [];
     };
 
     const stream = client.messages.stream(params, { signal });
@@ -277,8 +306,7 @@ export function createPainter(c: ServerConfig) {
               dropped++;
               warnings.push(`stroke ${++seen}: not a valid JSON object; stroke dropped`);
             } else {
-              const stroke = accept(ev.value);
-              if (stroke) yield { type: "stroke", stroke };
+              for (const stroke of accept(ev.value)) yield { type: "stroke", stroke };
             }
           }
         }
@@ -323,8 +351,7 @@ export function createPainter(c: ServerConfig) {
       // No input deltas were streamed (not expected): use the final input.
       if (typeof input.medium === "string") callMedium = input.medium.trim().toLowerCase();
       for (const raw of input.strokes) {
-        const stroke = accept(raw);
-        if (stroke) yield { type: "stroke", stroke };
+        for (const stroke of accept(raw)) yield { type: "stroke", stroke };
       }
     }
 
@@ -334,16 +361,16 @@ export function createPainter(c: ServerConfig) {
       console.warn(`${tag} hit MAX_OUTPUT_TOKENS; the stroke list was cut off`);
       done = false; // let the next step continue the work
     }
-    if (done && step < minSteps(c) && emitted > 0) {
+    if (done && step < minStepCount && emitted > 0) {
       // Too early to stop: the next step reviews the result and continues.
       // A step that paints nothing may stop at any time (nothing to change).
-      console.log(`${tag} done=true before step ${minSteps(c)} (MIN_STEPS_PER_INSTRUCTION); continuing`);
+      console.log(`${tag} done=true before step ${minStepCount} (${master ? "the master's minimum" : "MIN_STEPS_PER_INSTRUCTION"}); continuing`);
       done = false;
     }
     console.log(
       `${tag} strokes=${emitted}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${done}`,
     );
-    if (truncated) warnings.push(`${truncated} stroke${truncated > 1 ? "s" : ""} past the limit of ${c.MAX_STROKES_PER_STEP} per call ignored`);
+    if (truncated) warnings.push(`${truncated} stroke${truncated > 1 ? "s" : ""} past the limit of ${maxStrokes} per call ignored`);
     if (warnings.length) console.log(`${tag} stroke notes:\n  ${warnings.join("\n  ")}`);
     // The reply goes back verbatim as the next step's transcript entry.
     const assistant = JSON.parse(JSON.stringify(message.content)) as Record<string, unknown>[];
