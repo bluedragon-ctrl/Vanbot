@@ -40,6 +40,37 @@ export interface CanvasBounds {
   height: number;
 }
 
+/** How far the brush tip reaches from its centre along the unit vector (ux, uy), px. */
+export function tipReach(stroke: Pick<SanitizedStroke, "shape" | "aspect" | "angle">, width: number, ux: number, uy: number): number {
+  const a = width / 2;
+  const b = a * (stroke.shape === "round" || stroke.shape === "square" ? 1 : stroke.aspect);
+  const th = (stroke.angle * Math.PI) / 180;
+  const along = Math.abs(ux * Math.cos(th) + uy * Math.sin(th));
+  const across = Math.abs(-ux * Math.sin(th) + uy * Math.cos(th));
+  return stroke.shape === "square" || stroke.shape === "flat" ? a * along + b * across : Math.hypot(a * along, b * across);
+}
+
+/** Whether the tip at the start (or end) of the path reaches the canvas edge, moving outwards. */
+function endBeyondEdge(
+  stroke: SanitizedStroke,
+  stamps: { x: number; y: number; width: number }[],
+  atStart: boolean,
+  bounds: CanvasBounds | undefined,
+): boolean {
+  if (!bounds || stamps.length < 2) return false;
+  const p = atStart ? stamps[0] : stamps[stamps.length - 1];
+  const q = atStart ? stamps[1] : stamps[stamps.length - 2];
+  const dx = p.x - q.x;
+  const dy = p.y - q.y;
+  const n = Math.hypot(dx, dy);
+  if (n < 1e-9) return false;
+  // Within a pixel of the edge counts as reaching it.
+  const r = tipReach(stroke, p.width, dx / n, dy / n) + 1;
+  const x = p.x + (dx / n) * r;
+  const y = p.y + (dy / n) * r;
+  return x < 0 || y < 0 || x > bounds.width || y > bounds.height;
+}
+
 /**
  * Stamps of a stroke with all shape effects applied (pressure, blob, wobble,
  * paint amount). Every value depends only on the stamp's position along the
@@ -57,10 +88,12 @@ export function effectStamps(
   // A stroke that starts or ends beyond the canvas edge carries on past it:
   // the brush touches down and lifts off off-canvas, so neither the pressure
   // ramp nor the split bristles of that end may show inside the canvas.
-  const outside = (p: { x: number; y: number } | undefined) =>
-    !!bounds && !!p && (p.x < 0 || p.y < 0 || p.x > bounds.width || p.y > bounds.height);
-  const startOut = outside(stamps[0]);
-  const endOut = outside(stamps[stamps.length - 1]);
+  // An end counts as beyond the edge when the brush tip itself reaches the
+  // edge in the direction of motion, not only its centre point: a band that
+  // is laid edge to edge (end point half a brush width inside the canvas)
+  // must not narrow or fray just before the edge.
+  const startOut = endBeyondEdge(stroke, stamps, true, bounds);
+  const endOut = endBeyondEdge(stroke, stamps, false, bounds);
   const ts = textureScale(stroke.texture);
   const w0 = Math.max(stroke.width, stroke.widthEnd);
   const tipDir = ((stroke.angle + 90) * Math.PI) / 180;

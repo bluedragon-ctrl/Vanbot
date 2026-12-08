@@ -33,6 +33,8 @@ export const StepTurnSchema = z.object({
   strokes: z.number().int().min(0),
   /** The reply was cut off at the output token limit. */
   cutOff: z.boolean().optional(),
+  /** Notes from sanitizing that step's strokes (dropped, ignored or clamped input). */
+  warnings: z.array(z.string().max(300)).max(200).optional(),
 });
 export type StepTurn = z.infer<typeof StepTurnSchema>;
 
@@ -76,7 +78,7 @@ export type PaintEvent =
       done: boolean;
       usage: PaintUsage;
       /** Claude's reply, to send back as the next step's transcript entry. Missing: start a fresh conversation. */
-      turn?: { assistant: Record<string, unknown>[]; cutOff: boolean };
+      turn?: { assistant: Record<string, unknown>[]; cutOff: boolean; warnings?: string[] };
     }
   | { type: "error"; error: string; status: number };
 

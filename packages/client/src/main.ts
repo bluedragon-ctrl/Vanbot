@@ -569,7 +569,7 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
       usageOut += end.usage.output;
       if (end.done) break;
       if (end.turn) {
-        transcript = [...transcript, { image, assistant: end.turn.assistant, strokes: stepStrokes.length, cutOff: end.turn.cutOff }];
+        transcript = [...transcript, { image, assistant: end.turn.assistant, strokes: stepStrokes.length, cutOff: end.turn.cutOff, warnings: end.turn.warnings }];
         transcriptBytes += image.length + JSON.stringify(end.turn.assistant).length;
       } else {
         transcript = [];

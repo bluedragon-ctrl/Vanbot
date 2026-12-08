@@ -127,7 +127,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig): Anthropic.Messa
   if (firstStep < 1) throw new PaintError("Invalid request: the transcript is longer than the steps so far", 400);
   const images = [...turns.map((t) => t.image), args.imageBase64];
   let total = Math.max(0, args.totalStrokesSoFar - turns.reduce((a, t) => a + t.strokes, 0));
-  const text = (k: number, afterOwnCall: boolean, cutOff?: boolean) =>
+  const text = (k: number, afterOwnCall: boolean, cutOff?: boolean, warnings?: string[]) =>
     buildInstructionText({
       instruction: args.instruction,
       step: k,
@@ -138,6 +138,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig): Anthropic.Messa
       phases: c.STEP_PHASES,
       afterOwnCall,
       cutOff,
+      warnings,
     });
 
   const messages: Anthropic.MessageParam[] = [
@@ -160,7 +161,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig): Anthropic.Messa
         {
           type: "tool_result",
           tool_use_id: id,
-          content: [pngBlock(images[i + 1]), { type: "text", text: text(firstStep + i + 1, true, turn.cutOff) }],
+          content: [pngBlock(images[i + 1]), { type: "text", text: text(firstStep + i + 1, true, turn.cutOff, turn.warnings) }],
         },
       ],
     });
@@ -239,9 +240,13 @@ export function createPainter(c: ServerConfig) {
     let emitted = 0;
     let dropped = 0;
     let truncated = 0;
+    /** Strokes seen in the tool input so far, valid or not (for the notes' numbering). */
+    let seen = 0;
+    const warnings: string[] = [];
     /** Sanitize one stroke from the tool input; null if it is dropped. */
     const accept = (raw: unknown): SanitizedStroke | null => {
-      const stroke = sanitizeStroke(raw, sanitizeOptions());
+      const n = ++seen;
+      const stroke = sanitizeStroke(raw, sanitizeOptions(), (m) => warnings.push(`stroke ${n}: ${m}`));
       if (!stroke) dropped++;
       else if (emitted >= c.MAX_STROKES_PER_STEP) truncated++;
       else {
@@ -270,6 +275,7 @@ export function createPainter(c: ServerConfig) {
               }
             } else if (ev.type === "invalidItem") {
               dropped++;
+              warnings.push(`stroke ${++seen}: not a valid JSON object; stroke dropped`);
             } else {
               const stroke = accept(ev.value);
               if (stroke) yield { type: "stroke", stroke };
@@ -337,9 +343,11 @@ export function createPainter(c: ServerConfig) {
     console.log(
       `${tag} strokes=${emitted}${dropped ? ` dropped=${dropped}` : ""}${truncated ? ` truncated=${truncated}` : ""} done=${done}`,
     );
+    if (truncated) warnings.push(`${truncated} stroke${truncated > 1 ? "s" : ""} past the limit of ${c.MAX_STROKES_PER_STEP} per call ignored`);
+    if (warnings.length) console.log(`${tag} stroke notes:\n  ${warnings.join("\n  ")}`);
     // The reply goes back verbatim as the next step's transcript entry.
     const assistant = JSON.parse(JSON.stringify(message.content)) as Record<string, unknown>[];
-    return { done, usage, turn: { assistant, cutOff }, strokes: emitted };
+    return { done, usage, turn: { assistant, cutOff, ...(warnings.length ? { warnings } : {}) }, strokes: emitted };
   }
 
   return { paint, policy, systemPrompt, tool };
