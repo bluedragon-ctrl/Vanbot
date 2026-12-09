@@ -289,7 +289,7 @@ export class Studio {
 }
 
 /** The faint labelled 100 px grid; same look as the browser client's drawGridOverlay. */
-function drawGrid(ctx: SKRSContext2D, width: number, height: number, step = 100) {
+export function drawGrid(ctx: SKRSContext2D, width: number, height: number, step = 100) {
   ctx.save();
   ctx.lineWidth = 1;
   ctx.strokeStyle = "rgba(128, 128, 128, 0.35)";

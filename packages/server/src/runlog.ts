@@ -8,7 +8,8 @@ import type { ServerConfig } from "./config.js";
  * one JSON object per line. Layout under RUN_LOG_DIR:
  *
  *   <runId>.jsonl          a "run" header, then "step" and "event" lines
- *   <runId>/step-<n>.png   the canvas Claude saw at step n (grid included)
+ *   <runId>/step-<n>.png   the canvas Claude saw at step n (grid included; step 0 = the draft, DRAFT_STEP)
+ *   <runId>/draft.png      the scratch canvas with the draft painted (from step 1's transcript)
  *   <runId>/final.png      the canvas after the run (from the client's `end` event)
  *   prompts/<sha>.txt      long texts (system prompts, tool schemas, guides), stored once
  *

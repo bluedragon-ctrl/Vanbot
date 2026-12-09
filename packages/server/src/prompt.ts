@@ -190,6 +190,11 @@ The image of the canvas you receive may have a faint grey grid every 100 px, lab
       ? `- \`done: true\` counts from step ${minStepCount} on; set it when the instruction is fulfilled and no serious flaw is left. Before step ${minStepCount} it only counts in a step that paints no strokes because nothing needs changing. In the last step you must finish.`
       : "- Set `done: true` when the instruction is fulfilled. Set `done: false` if more work is needed, or after a first step that painted a new scene or several parts, so you can review the result. In the last step you must finish.",
   );
+  if (c.DRAFT_STEP) {
+    budget.push(
+      `- Before step 1 of an instruction you first paint a quick study (up to ${c.DRAFT_MAX_STROKES} strokes) on a scratch copy of the canvas. You see the result, then it is thrown away and the real canvas is unchanged. The study is not a step and does not count towards the budget: use it to learn how your strokes really look before you paint for real.`,
+    );
+  }
   sections.push(`# Budget and steps\n\n${budget.join("\n")}`);
 
   if (c.PLAN_FIELD) {
@@ -284,6 +289,8 @@ export function buildInstructionText(args: {
   cutOff?: boolean;
   /** Notes from sanitizing that previous call's strokes (see formatStrokeWarnings). */
   warnings?: string[];
+  /** Step 1 right after the draft (study): the text follows the draft's tool result. */
+  afterDraft?: boolean;
 }): string {
   const { instruction, step, maxSteps, totalStrokesSoFar, planField, afterOwnCall, cutOff } = args;
   const minSteps = Math.min(args.minSteps ?? 1, maxSteps);
@@ -293,9 +300,20 @@ export function buildInstructionText(args: {
   const phase = args.phases ? stepPhase(step, maxSteps) : undefined;
   const lines: string[] = [];
   if (step <= 1) {
-    lines.push(`Current instruction: ${instruction}`);
-    lines.push("");
-    lines.push(`This is step 1 of at most ${maxSteps}. The image above is the current canvas.`);
+    if (args.afterDraft) {
+      lines.push(
+        `Now paint for real. This is step 1 of at most ${maxSteps}, on the real canvas: the study did not change it, it is still as in the first image of this conversation.`,
+      );
+      lines.push(
+        planField
+          ? 'Start the `plan` field with what the study taught you ("Study: ..."): which marks to keep, and what to do differently (widths, softness, opacity, texture, order, composition). Then plan this step. Do not copy the study\'s flaws.'
+          : "Use what the study taught you: keep the marks that worked and do differently what did not. Do not copy the study's flaws.",
+      );
+    } else {
+      lines.push(`Current instruction: ${instruction}`);
+      lines.push("");
+      lines.push(`This is step 1 of at most ${maxSteps}. The image above is the current canvas.`);
+    }
     if (phase) {
       lines.push(PHASE_TEXT[phase]);
       lines.push(
@@ -381,6 +399,39 @@ export function buildInstructionText(args: {
     );
   }
   if (step >= maxSteps) lines.push("This is the last step: finish the painting and set done: true.");
+  return lines.join("\n");
+}
+
+/**
+ * The text of the draft (study) call, after the canvas image in the first
+ * user message (DRAFT_STEP). Depends only on its arguments, like
+ * buildInstructionText, so later requests rebuild it byte for byte.
+ */
+export function buildDraftText(args: { instruction: string; maxStrokes: number; planField?: boolean }): string {
+  return [
+    `Current instruction: ${args.instruction}`,
+    "",
+    "Before you paint, make a quick study. This call paints on a scratch copy of the canvas above, not on the real canvas: you will see the result, and then it is thrown away.",
+    `Use it to find out how your strokes really look in this picture, with this artist, medium and paper: lay in the whole composition at its final size and place, with the main colour masses and light, and use the kinds of marks you plan to use for the painting (backgrounds, forms, textures, edges). Up to ${args.maxStrokes} strokes; do not polish it.`,
+    args.planField
+      ? "In the `plan` field, write the composition and what you want to try out."
+      : "Decide the composition and what you want to try out before you list the strokes.",
+    "`done` is ignored for the study.",
+  ].join("\n");
+}
+
+/**
+ * The text in the tool result that shows Claude its draft (the image before
+ * it); step 1's text (afterDraft) follows it.
+ */
+export function buildAfterDraftText(args: { cutOff?: boolean; warnings?: string[] }): string {
+  const lines = [
+    "The image above is your study, painted on a scratch copy of the canvas. It is now thrown away.",
+    "Look at it as a critic before you paint for real: which marks read as you intended and which do not (how wide, soft, opaque, textured and dense the strokes came out compared with what you expected), and whether the composition, sizes and colours work.",
+  ];
+  if (args.cutOff) lines.push("Your study was cut off at the output token limit: its last strokes are missing. Use fewer, larger strokes.");
+  const notes = formatStrokeWarnings(args.warnings);
+  if (notes) lines.push(notes);
   return lines.join("\n");
 }
 

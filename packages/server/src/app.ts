@@ -49,7 +49,7 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
       const req = parsed.data;
       const image = req.image.replace(/^data:image\/png;base64,/, "");
       console.log(
-        `[paint] "${req.instruction.slice(0, 120)}" step ${req.step} style ${req.style ?? "default"}${req.medium ? ` medium ${req.medium}` : ""}${req.paper ? ` paper ${req.paper}` : ""} (previous instructions: ${req.previousInstructions.length}, earlier steps in conversation: ${req.transcript.length})`,
+        `[paint] "${req.instruction.slice(0, 120)}" ${req.draft ? "draft" : `step ${req.step}`} style ${req.style ?? "default"}${req.medium ? ` medium ${req.medium}` : ""}${req.paper ? ` paper ${req.paper}` : ""} (previous instructions: ${req.previousInstructions.length}, earlier steps in conversation: ${req.transcript.length})`,
       );
 
       // Cancel the Claude request when the browser goes away (Stop).
@@ -71,6 +71,7 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
           paper: req.paper,
           runId: req.runId,
           pictureId: req.pictureId,
+          draft: req.draft,
         },
         abort.signal,
       );

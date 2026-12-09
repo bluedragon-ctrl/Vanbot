@@ -17,7 +17,7 @@ export interface InstructionRecord {
 
 /** The plan Claude wrote for one step of an instruction. */
 export interface StepPlan {
-  /** 1-based step number. */
+  /** 1-based step number; 0 = the draft (study) before step 1. */
   step: number;
   text: string;
 }
@@ -90,7 +90,7 @@ function parsePlans(raw: unknown): StepPlan[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const plans = raw.flatMap((p) => {
     const o = (p ?? {}) as { step?: unknown; text?: unknown };
-    return typeof o.text === "string" && o.text.trim() && Number.isInteger(o.step) && (o.step as number) >= 1
+    return typeof o.text === "string" && o.text.trim() && Number.isInteger(o.step) && (o.step as number) >= 0
       ? [{ step: o.step as number, text: o.text }]
       : [];
   });

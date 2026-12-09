@@ -164,6 +164,8 @@ textarea, input[type="text"], input[type="password"], select {
 }
 .notes summary { cursor: pointer; color: var(--muted); font-size: 0.8rem; user-select: none; }
 .notes p { margin: 6px 0 2px; white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
+.notes figure.draft { margin: 6px 0 2px; }
+.notes figure.draft canvas { display: block; width: 100%; max-width: 220px; height: auto; border: 1px solid #e6e0d0; border-radius: 4px; margin-top: 2px; }
 .notes .step { display: block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .empty { color: var(--muted); font-size: 0.9rem; text-align: center; margin: auto 0; }
 

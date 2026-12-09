@@ -2,10 +2,11 @@
  * Summarizes the run log (RUN_LOG=true): one row per run, then totals per
  * group, so prompt or model changes can be compared afterwards.
  *
- * Usage: npm run analyze-runs -- [dir] [--by=artist|model|prompt|day] [--csv=out.csv] [--since=2026-12-01]
+ * Usage: npm run analyze-runs -- [dir] [--by=artist|model|prompt|day|draft] [--csv=out.csv] [--since=2026-12-01]
  *   dir      the run log folder (default: logs/runs)
  *   --by     how to group the totals (default: artist); "prompt" groups by
- *            the system prompt version (the hash of its text)
+ *            the system prompt version (the hash of its text); "draft" by
+ *            whether the run painted a study first (DRAFT_STEP)
  *   --csv    also write one row per run (API runs and MCP instructions)
  *   --since  only runs from that day on
  *
@@ -20,7 +21,7 @@ import { join } from "node:path";
 const argv = process.argv.slice(2);
 const opt = (k: string) => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const dir = argv.find((a) => !a.startsWith("--")) ?? "logs/runs";
-const by = (opt("by") ?? "artist") as "artist" | "model" | "prompt" | "day";
+const by = (opt("by") ?? "artist") as "artist" | "model" | "prompt" | "day" | "draft";
 const since = opt("since") ?? "";
 const csvOut = opt("csv");
 
@@ -39,6 +40,8 @@ interface Run {
   model: string;
   prompt: string;
   instruction: string;
+  /** The run painted a draft (study) before step 1; not counted in steps and strokes. */
+  draft: boolean;
   steps: number;
   strokes: number;
   dropped: number;
@@ -79,12 +82,13 @@ for (const f of files) {
   }
   const head = lines.find((l) => l.type === "run");
   if (!head) continue;
-  const steps = lines.filter((l) => l.type === "step");
+  const calls = lines.filter((l) => l.type === "step");
+  const steps = calls.filter((l) => !l.draft);
   const events = lines.filter((l) => l.type === "event");
   const end = events.find((e) => e.action === "end");
-  const sum = (k: (s: Line) => number | undefined) => steps.reduce((a, s) => a + (k(s) ?? 0), 0);
-  const first = steps[0]?.ts ?? head.ts;
-  const last = steps.at(-1)?.ts ?? first;
+  const sum = (k: (s: Line) => number | undefined, of = steps) => of.reduce((a, s) => a + (k(s) ?? 0), 0);
+  const first = calls[0]?.ts ?? head.ts;
+  const last = calls.at(-1)?.ts ?? first;
   runs.push({
     id: head.runId,
     source: "api",
@@ -93,18 +97,20 @@ for (const f of files) {
     model: head.model ?? "?",
     prompt: (head.system ?? []).map((r: string) => r.slice(8, 14)).join("+") || "?",
     instruction: head.instruction ?? "",
+    draft: calls.some((s) => s.draft),
     steps: steps.length,
     strokes: sum((s) => s.painted),
     dropped: sum((s) => s.dropped),
     warnings: sum((s) => s.warnings?.length),
-    tokensIn: sum((s) => (s.usage ? s.usage.input + s.usage.cacheRead + s.usage.cacheWrite : 0)),
-    cacheRead: sum((s) => s.usage?.cacheRead),
-    tokensOut: sum((s) => s.usage?.output),
-    // Steps run back to back: first step's start to last step's end.
-    seconds: Math.round((Date.parse(last) - Date.parse(first) + (steps[0]?.durationMs ?? 0)) / 1000),
-    cutOffs: steps.filter((s) => s.cutOff).length,
-    refusals: steps.filter((s) => s.refusal).length,
-    errors: steps.filter((s) => s.error && s.error.status !== 499).length,
+    // Costs and problems include the draft.
+    tokensIn: sum((s) => (s.usage ? s.usage.input + s.usage.cacheRead + s.usage.cacheWrite : 0), calls),
+    cacheRead: sum((s) => s.usage?.cacheRead, calls),
+    tokensOut: sum((s) => s.usage?.output, calls),
+    // Calls run back to back: first call's start to last call's end.
+    seconds: Math.round((Date.parse(last) - Date.parse(first) + (calls[0]?.durationMs ?? 0)) / 1000),
+    cutOffs: calls.filter((s) => s.cutOff).length,
+    refusals: calls.filter((s) => s.refusal).length,
+    errors: calls.filter((s) => s.error && s.error.status !== 499).length,
     outcome: !end ? "open" : end.result?.error ? "error" : end.result?.stopped ? "stopped" : "done",
     undone: events.some((e) => e.action === "undo"),
     kept: events.some((e) => e.action === "save" || e.action === "export"),
@@ -126,6 +132,7 @@ function mcpRuns(session: string, lines: Line[]) {
         model: "claude-app",
         prompt,
         instruction: l.instruction ?? "",
+        draft: false,
         steps: 0, strokes: 0, dropped: 0, warnings: 0, tokensIn: 0, cacheRead: 0, tokensOut: 0, seconds: 0,
         cutOffs: 0, refusals: 0, errors: 0, outcome: "open", undone: false, kept: false,
       };
@@ -158,13 +165,13 @@ const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b,
 console.log(`${shown.length} runs in ${dir}\n`);
 console.log(`${pad("run", 26)} ${pad("artist", 16)} ${pad("instruction", 34)} steps strokes  in(k) out(k)  sec  warn outcome`);
 for (const r of shown) {
-  const flags = [r.outcome, r.undone && "undone", r.kept && "kept", r.refusals && "refusal", r.cutOffs && "cutoff"].filter(Boolean).join(",");
+  const flags = [r.outcome, r.draft && "draft", r.undone && "undone", r.kept && "kept", r.refusals && "refusal", r.cutOffs && "cutoff"].filter(Boolean).join(",");
   console.log(
     `${pad(r.id, 26)} ${pad(r.artist, 16)} ${pad(JSON.stringify(r.instruction), 34)} ${pad(r.steps, 5)} ${pad(r.strokes, 7)} ${pad((r.tokensIn / 1000).toFixed(1), 6)} ${pad((r.tokensOut / 1000).toFixed(1), 6)} ${pad(r.seconds, 4)} ${pad(r.warnings, 4)} ${flags}`,
   );
 }
 
-const key = (r: Run) => (by === "model" ? r.model : by === "prompt" ? `${r.source}:${r.prompt}` : by === "day" ? r.day : r.artist);
+const key = (r: Run) => (by === "model" ? r.model : by === "prompt" ? `${r.source}:${r.prompt}` : by === "day" ? r.day : by === "draft" ? (r.draft ? "draft" : "no draft") : r.artist);
 const groups = new Map<string, Run[]>();
 for (const r of shown) groups.set(key(r), [...(groups.get(key(r)) ?? []), r]);
 console.log(`\nBy ${by}:`);
