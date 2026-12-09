@@ -1,4 +1,4 @@
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -8,6 +8,8 @@ import { CLIENT_DIST, hasClientBuild, REPO_ROOT } from "../config.js";
 
 /** Where the running MCP server publishes its live view address (gitignored). */
 export const LIVE_URL_FILE = resolve(REPO_ROOT, ".vanbot-live.json");
+/** One file per running MCP server (<pid>.json), so all live views can be listed. */
+export const LIVE_DIR = resolve(REPO_ROOT, ".vanbot-live");
 import type { Studio, StudioEvent } from "./studio.js";
 
 /**
@@ -96,19 +98,28 @@ function tryListen(app: Hono, port: number): Promise<number | string> {
  * Writes the live view's address to LIVE_URL_FILE so start.bat (via
  * tools/live-url.mjs) can open it, whatever port it got. The newest MCP
  * process wins; the file is removed when this process exits, unless a newer
- * one has taken it over.
+ * one has taken it over. Each process also writes LIVE_DIR/<pid>.json with its
+ * parent's pid, so tools/live-url.mjs can list every live view and stop
+ * servers whose Claude app is gone.
  */
 function publishLiveUrl(url: string): void {
-  const own = JSON.stringify({ url, pid: process.pid, started: new Date().toISOString() });
+  const own = JSON.stringify({ url, pid: process.pid, ppid: process.ppid, started: new Date().toISOString() });
+  const ownFile = resolve(LIVE_DIR, `${process.pid}.json`);
   try {
     writeFileSync(LIVE_URL_FILE, own);
+    mkdirSync(LIVE_DIR, { recursive: true });
+    writeFileSync(ownFile, own);
   } catch (err) {
-    console.error(`[mcp] could not write ${LIVE_URL_FILE}: ${(err as Error).message}`);
-    return;
+    console.error(`[mcp] could not publish the live view address: ${(err as Error).message}`);
   }
   process.on("exit", () => {
     try {
       if (readFileSync(LIVE_URL_FILE, "utf8") === own) unlinkSync(LIVE_URL_FILE);
+    } catch {
+      // already gone
+    }
+    try {
+      unlinkSync(ownFile);
     } catch {
       // already gone
     }
