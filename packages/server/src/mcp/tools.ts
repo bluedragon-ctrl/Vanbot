@@ -7,6 +7,7 @@ import type { ServerConfig } from "../config.js";
 import { buildMasterStepText, buildMasterSystemPrompt, masterStrokeSchema } from "../master-prompt.js";
 import { buildPaintTool } from "../paint-tool.js";
 import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, formatStrokeWarnings, minSteps } from "../prompt.js";
+import { createRunLog, newRunId } from "../runlog.js";
 import type { Studio } from "./studio.js";
 
 /** Read before the VanBot guide: how the API-oriented prompt maps onto these tools. */
@@ -357,12 +358,70 @@ export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const handler = handlers[req.params.name];
     if (!handler) return fail(`Unknown tool ${req.params.name}`);
+    const args = (req.params.arguments ?? {}) as Record<string, unknown>;
+    const t0 = Date.now();
+    const step = studio.step;
+    let result: CallToolResult;
     try {
-      return await handler((req.params.arguments ?? {}) as Record<string, unknown>);
+      result = await handler(args);
     } catch (err) {
       console.error(`[mcp] ${req.params.name} failed:`, err);
-      return fail(`${req.params.name} failed: ${(err as Error).message}`);
+      result = fail(`${req.params.name} failed: ${(err as Error).message}`);
     }
+    logCall(req.params.name, args, result, Date.now() - t0, step);
+    return result;
   });
+
+  // Run log (RUN_LOG=true): every tool call of this process in mcp-<stamp>.jsonl,
+  // with what Claude got back (long texts such as the guide stored once, images as files).
+  const runLog = createRunLog(c);
+  const session = newRunId("mcp-");
+  let callNo = 0;
+  let picture = 0;
+  function logCall(tool: string, args: Record<string, unknown>, result: CallToolResult, durationMs: number, step: number) {
+    if (!runLog.enabled) return;
+    const n = ++callNo;
+    if (n === 1) {
+      runLog.append(session, {
+        type: "session",
+        session,
+        client: server.getClientVersion(),
+        config: {
+          canvas: [c.CANVAS_WIDTH, c.CANVAS_HEIGHT],
+          maxStrokes: c.MAX_STROKES_PER_STEP,
+          steps: [minSteps(c), c.MAX_STEPS_PER_INSTRUCTION],
+          gridOverlay: c.GRID_OVERLAY,
+          planField: c.PLAN_FIELD,
+          stepPhases: c.STEP_PHASES,
+        },
+        tools: runLog.text(JSON.stringify(tools, null, 1)),
+      });
+    }
+    if (tool === "new_picture" && !result.isError) picture++;
+    const info = studio.info();
+    const content = result.content.map((b, i) => {
+      if (b.type === "text") return b.text.length > 1500 ? { text: runLog.text(b.text) } : { text: b.text };
+      if (b.type === "image") return { image: runLog.png(`${session}/call-${n}${i ? `-${i}` : ""}.png`, b.data) };
+      return { type: b.type };
+    });
+    runLog.append(session, {
+      type: "call",
+      n,
+      tool,
+      durationMs,
+      picture,
+      style: info.style,
+      medium: info.medium,
+      paper: info.paper,
+      instruction: studio.instruction,
+      instructionNo: info.instructions.length,
+      /** For paint: the step this call painted; 0 = no instruction yet. */
+      step,
+      finished: info.finished,
+      args,
+      ...(result.isError ? { isError: true } : {}),
+      content,
+    });
+  }
   return server;
 }

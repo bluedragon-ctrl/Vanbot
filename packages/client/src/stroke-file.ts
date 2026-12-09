@@ -11,6 +11,8 @@ export interface InstructionRecord {
   steps: SanitizedStroke[][];
   /** The painter's plan (and, after step 1, review) for each step that wrote one. */
   plans?: StepPlan[];
+  /** Id of the run that painted it, in the server's run log (RUN_LOG). */
+  runId?: string;
 }
 
 /** The plan Claude wrote for one step of an instruction. */

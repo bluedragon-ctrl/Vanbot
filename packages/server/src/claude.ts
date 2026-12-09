@@ -19,6 +19,7 @@ import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
 import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterStrokesPerStep } from "./master-prompt.js";
 import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, minSteps } from "./prompt.js";
+import { createRunLog, newRunId, type RunLog } from "./runlog.js";
 
 /**
  * How to ask a given model for "thinking off / on" and whether it accepts a
@@ -72,6 +73,49 @@ export interface PaintArgs {
   medium?: string;
   /** Paper the person chose; replaces PAPER_TEXTURE and the style's default. */
   paper?: string;
+  /** Run log: this instruction's run (the same for all its steps); missing = a run of its own. */
+  runId?: string;
+  /** Run log: the picture the run paints on. */
+  pictureId?: string;
+}
+
+/** What one step leaves for the run log, filled in while it runs. */
+interface StepRecord {
+  step?: number;
+  /** The run header's fields (written with the run's first logged step). */
+  header?: Record<string, unknown>;
+  /** The text blocks of the last user message: the step's own prompt. */
+  userText?: string[];
+  plan?: string;
+  strokes: SanitizedStroke[];
+  dropped?: number;
+  truncated?: number;
+  warnings?: string[];
+  stopReason?: string | null;
+  refusal?: string;
+  usage?: { input: number; cacheRead: number; cacheWrite: number; output: number };
+  done?: boolean;
+  cutOff?: boolean;
+  /** Claude's reply content, verbatim (thinking and the raw tool input included). */
+  assistant?: unknown;
+  /** The stream broke after strokes were painted. */
+  endedEarly?: string;
+}
+
+/** The text of a user message's text blocks, tool results included. */
+function userTexts(message: Anthropic.MessageParam): string[] {
+  const out: string[] = [];
+  const walk = (blocks: unknown) => {
+    if (typeof blocks === "string") out.push(blocks);
+    else if (Array.isArray(blocks)) {
+      for (const b of blocks as { type?: string; text?: string; content?: unknown }[]) {
+        if (b.type === "text" && typeof b.text === "string") out.push(b.text);
+        else if (b.type === "tool_result") walk(b.content);
+      }
+    }
+  };
+  walk(message.content);
+  return out;
 }
 
 /** What a step returns after its strokes (`paint()` yields those one by one). */
@@ -182,7 +226,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
   return messages;
 }
 
-export function createPainter(c: ServerConfig) {
+export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c)) {
   const client = new Anthropic({ apiKey: c.ANTHROPIC_API_KEY || undefined });
   const policy = modelPolicy(c.MODEL, c.THINKING_BUDGET, c.MAX_OUTPUT_TOKENS);
   const tool = buildPaintTool(c);
@@ -206,6 +250,41 @@ export function createPainter(c: ServerConfig) {
    * still answer with a plain HTTP error.
    */
   async function* paint(args: PaintArgs, signal?: AbortSignal): AsyncGenerator<PaintStreamItem, PaintResult, void> {
+    if (!runLog.enabled) return yield* paintStep(args, signal);
+    const rec: StepRecord = { strokes: [] };
+    const t0 = Date.now();
+    let error: PaintError | undefined;
+    try {
+      return yield* paintStep(args, signal, rec);
+    } catch (err) {
+      error = toPaintError(err);
+      throw err;
+    } finally {
+      logStep(args, rec, Date.now() - t0, error);
+    }
+  }
+
+  /** Write one step (and, first, its run's header) to the run log. */
+  function logStep(args: PaintArgs, rec: StepRecord, durationMs: number, error?: PaintError) {
+    const runId = args.runId ?? newRunId("api-");
+    if (!runLog.has(runId)) runLog.append(runId, { type: "run", runId, pictureId: args.pictureId, ...rec.header });
+    const step = rec.step ?? args.step;
+    const { header: _h, strokes, ...rest } = rec;
+    runLog.append(runId, {
+      type: "step",
+      ...rest,
+      step,
+      durationMs,
+      transcriptTurns: args.transcript?.length ?? 0,
+      totalStrokesSoFar: args.totalStrokesSoFar,
+      painted: strokes.length,
+      image: runLog.png(`${runId}/step-${step}.png`, args.imageBase64),
+      ...(error ? { error: { message: error.message, status: error.status } } : {}),
+      strokes,
+    });
+  }
+
+  async function* paintStep(args: PaintArgs, signal?: AbortSignal, rec: StepRecord = { strokes: [] }): AsyncGenerator<PaintStreamItem, PaintResult, void> {
     const master = findMaster(args.style);
     const maxSteps = master ? masterSteps(master) : c.MAX_STEPS_PER_INSTRUCTION;
     const minStepCount = master ? Math.min(master.minSteps, maxSteps) : minSteps(c);
@@ -237,6 +316,36 @@ export function createPainter(c: ServerConfig) {
       messages,
     };
     if (policy.thinking) params.thinking = policy.thinking;
+    rec.step = step;
+    rec.userText = userTexts(messages[messages.length - 1]);
+    if (runLog.enabled) {
+      rec.header = {
+        instruction: args.instruction,
+        previousInstructions: args.previousInstructions,
+        style: master ? undefined : style.id,
+        master: master?.id,
+        medium: args.medium,
+        paper: args.paper,
+        materials: master ? { medium: master.medium, paper: master.paper } : { ...materials, paper: userPaper ?? c.PAPER_TEXTURE ?? materials.paper, medium: userMedium ?? materials.medium },
+        model: c.MODEL,
+        thinking: policy.thinking?.type ?? "default",
+        toolChoice: policy.forceTool ? "forced" : "auto",
+        maxSteps,
+        minSteps: minStepCount,
+        maxStrokes,
+        config: {
+          canvas: [c.CANVAS_WIDTH, c.CANVAS_HEIGHT],
+          background: c.BACKGROUND_COLOR,
+          maxOutputTokens: c.MAX_OUTPUT_TOKENS,
+          gridOverlay: c.GRID_OVERLAY,
+          planField: c.PLAN_FIELD,
+          stepPhases: c.STEP_PHASES,
+          thinkingBudget: c.THINKING_BUDGET,
+        },
+        system: system.map((b) => runLog.text(b.text)),
+        tool: runLog.text(JSON.stringify(params.tools, null, 1)),
+      };
+    }
 
     const tag = `[paint step ${step}/${maxSteps} ${master ? `master=${master.id}` : `style=${style.id}`}${messages.length > 1 ? ` turns=${(messages.length - 1) / 2}` : ""}]`;
 
@@ -300,13 +409,17 @@ export function createPainter(c: ServerConfig) {
               if (ev.key === "medium" && typeof ev.value === "string") callMedium = ev.value.trim().toLowerCase();
               else if (ev.key === "plan" && typeof ev.value === "string" && ev.value.trim()) {
                 planSent = true;
+                rec.plan = ev.value.trim();
                 yield { type: "plan", plan: ev.value.trim() };
               }
             } else if (ev.type === "invalidItem") {
               dropped++;
               warnings.push(`stroke ${++seen}: not a valid JSON object; stroke dropped`);
             } else {
-              for (const stroke of accept(ev.value)) yield { type: "stroke", stroke };
+              for (const stroke of accept(ev.value)) {
+                rec.strokes.push(stroke);
+                yield { type: "stroke", stroke };
+              }
             }
           }
         }
@@ -318,11 +431,15 @@ export function createPainter(c: ServerConfig) {
       // the tool input at its end, or the connection dropped. Keep what was
       // painted and let the next step continue in a fresh conversation.
       console.warn(`${tag} stream ended early after ${emitted} strokes: ${(err as Error).message}`);
+      Object.assign(rec, { endedEarly: (err as Error).message, dropped, warnings, done: false });
       return { done: false, usage: { input: 0, output: 0 }, strokes: emitted };
     }
 
     const u = message.usage;
     const usage = { input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens };
+    rec.stopReason = message.stop_reason;
+    rec.usage = { input: u.input_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, output: u.output_tokens };
+    rec.assistant = message.content;
     console.log(
       `${tag} stop=${message.stop_reason} tokens in=${u.input_tokens} cache_read=${u.cache_read_input_tokens ?? 0} cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens}`,
     );
@@ -330,6 +447,7 @@ export function createPainter(c: ServerConfig) {
     if (message.stop_reason === "refusal") {
       const category = message.stop_details?.category ?? "unspecified";
       console.warn(`${tag} refusal (category: ${category})${emitted ? ` after ${emitted} strokes` : ""}`);
+      rec.refusal = category;
       throw new PaintError("Claude declined to paint this instruction.", 422);
     }
 
@@ -339,19 +457,24 @@ export function createPainter(c: ServerConfig) {
     if (!toolUse) {
       // Possible with tool_choice auto: treat as zero strokes, done.
       console.warn(`${tag} no paint call in the response; treating as done with 0 strokes`);
+      rec.done = true;
       return { done: true, usage, strokes: 0 };
     }
 
     const input = (toolUse.input ?? {}) as { plan?: unknown; medium?: unknown; strokes?: unknown; done?: unknown };
     const plan = typeof input.plan === "string" ? input.plan.trim() : "";
     if (plan) console.log(`${tag} plan: ${plan}`);
+    if (plan) rec.plan = plan;
     // Not streamed (no input deltas were streamed): send it now.
     if (plan && !planSent) yield { type: "plan", plan };
     if (scanner.length === 0 && Array.isArray(input.strokes)) {
       // No input deltas were streamed (not expected): use the final input.
       if (typeof input.medium === "string") callMedium = input.medium.trim().toLowerCase();
       for (const raw of input.strokes) {
-        for (const stroke of accept(raw)) yield { type: "stroke", stroke };
+        for (const stroke of accept(raw)) {
+          rec.strokes.push(stroke);
+          yield { type: "stroke", stroke };
+        }
       }
     }
 
@@ -372,12 +495,13 @@ export function createPainter(c: ServerConfig) {
     );
     if (truncated) warnings.push(`${truncated} stroke${truncated > 1 ? "s" : ""} past the limit of ${maxStrokes} per call ignored`);
     if (warnings.length) console.log(`${tag} stroke notes:\n  ${warnings.join("\n  ")}`);
+    Object.assign(rec, { done, cutOff, dropped, truncated, warnings });
     // The reply goes back verbatim as the next step's transcript entry.
     const assistant = JSON.parse(JSON.stringify(message.content)) as Record<string, unknown>[];
     return { done, usage, turn: { assistant, cutOff, ...(warnings.length ? { warnings } : {}) }, strokes: emitted };
   }
 
-  return { paint, policy, systemPrompt, tool };
+  return { paint, policy, systemPrompt, tool, runLog };
 }
 
 /** Run a whole step and collect its strokes (for scripts). */
