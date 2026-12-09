@@ -11,12 +11,14 @@
  * Each file is a stroke array, a paint tool input ({ plan, strokes, done })
  * or a saved log ({ strokes }). Files are painted in order on one canvas.
  * Writes <outPrefix>.png (clean) and <outPrefix>-grid.png (with the 100 px
- * grid, i.e. what Claude sees).
+ * grid, i.e. what Claude sees). --finish also writes <outPrefix>-finished.png,
+ * the finishing pass (lit paint surface, canvas or paper ground); its options:
+ * --ground <canvas|paper|none>, --light <degrees, 315 = upper left>, --strength <0..2>.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
 import { parseArgs } from "node:util";
-import { expandMasterStroke, fillBackground, findMaster, findStyle, isMedium, isPaper, paintingMaterials, type Paper, renderStrokes, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
+import { createBrushRenderer, expandMasterStroke, fillBackground, finishPainting, type Ground, findMaster, findStyle, isMedium, isPaper, paintingMaterials, type Paper, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
 
 const W = Number(process.env.CANVAS_WIDTH ?? 1024);
 const H = Number(process.env.CANVAS_HEIGHT ?? 1024);
@@ -33,6 +35,10 @@ const { values: opt, positionals } = parseArgs({
     load: { type: "string" },
     paper: { type: "string" },
     master: { type: "string" },
+    finish: { type: "boolean" },
+    ground: { type: "string" },
+    light: { type: "string" },
+    strength: { type: "string" },
   },
 });
 const [out, ...files] = positionals;
@@ -54,6 +60,7 @@ const defaults = {
   load: opt.load !== undefined ? Number(opt.load) : undefined,
   paper: (opt.paper as Paper | undefined) ?? (master?.paper as Paper | undefined) ?? materials?.paper,
 };
+const renderer = createBrushRenderer(factory);
 const canvas = createCanvas(W, H);
 const ctx = canvas.getContext("2d");
 fillBackground(ctx as never, BG);
@@ -74,9 +81,27 @@ for (const f of files) {
     defaults: { ...defaults, medium: callMedium ?? defaults.medium },
   });
   console.log(`${f}: ${r.strokes.length} strokes, dropped ${r.dropped}`);
-  renderStrokes(ctx as never, r.strokes, factory);
+  // One file = one step: wet paint bleeds only within it.
+  renderer.dry();
+  renderer.renderStrokes(ctx as never, r.strokes);
+  renderer.dry();
 }
 writeFileSync(`${out}.png`, canvas.toBuffer("image/png"));
+
+if (opt.finish) {
+  const f = createCanvas(W, H);
+  const fc = f.getContext("2d");
+  const t0 = performance.now();
+  finishPainting(ctx as never, fc as never, renderer.surface(ctx as never), {
+    medium: (opt["force-medium"] as Medium | undefined) ?? defaults.medium ?? "digital",
+    paper: defaults.paper,
+    ground: opt.ground as Ground | undefined,
+    lightAngle: opt.light !== undefined ? Number(opt.light) : undefined,
+    strength: opt.strength !== undefined ? Number(opt.strength) : undefined,
+  });
+  console.log(`finish: ${Math.round(performance.now() - t0)} ms`);
+  writeFileSync(`${out}-finished.png`, f.toBuffer("image/png"));
+}
 
 const g = createCanvas(W, H);
 const gc = g.getContext("2d");
