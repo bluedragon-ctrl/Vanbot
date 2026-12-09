@@ -6,7 +6,8 @@
  *   dir      the run log folder (default: logs/runs)
  *   --by     how to group the totals (default: artist); "prompt" groups by
  *            the system prompt version (the hash of its text); "draft" by
- *            whether the run painted a study first (DRAFT_STEP)
+ *            whether the run painted a study first (DRAFT_STEP); "model"
+ *            by model, thinking and effort (e.g. claude-haiku-5-5 disabled/high)
  *   --csv    also write one row per run (API runs and MCP instructions)
  *   --since  only runs from that day on
  *
@@ -94,7 +95,8 @@ for (const f of files) {
     source: "api",
     day: String(head.ts).slice(0, 10),
     artist: head.master ? `master:${head.master}` : head.style ?? "?",
-    model: head.model ?? "?",
+    // Model plus the request setup, so thinking and effort variants compare.
+    model: `${head.model ?? "?"} ${head.thinking ?? "?"}/${head.effort ?? "default"}`,
     prompt: (head.system ?? []).map((r: string) => r.slice(8, 14)).join("+") || "?",
     instruction: head.instruction ?? "",
     draft: calls.some((s) => s.draft),

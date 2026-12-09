@@ -44,6 +44,14 @@ const EnvSchema = z.object({
   MAX_OUTPUT_TOKENS: int(16000, 256, 128000),
   GRID_OVERLAY: bool.default(true),
   THINKING_BUDGET: int(0, 0, 128000),
+  /** output_config.effort; empty = the model's default (medium on Haiku 5.5 and Opus 5.5, high elsewhere). */
+  EFFORT: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .default("")
+    .pipe(z.enum(["", "low", "medium", "high", "xhigh", "max"]))
+    .transform((v) => (v === "" ? undefined : v)),
   PLAN_FIELD: bool.default(true),
   /** Experimental: give each step a phase (sketch, big picture, details, detail fixes). */
   STEP_PHASES: bool.default(false),

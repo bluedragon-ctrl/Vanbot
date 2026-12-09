@@ -40,19 +40,47 @@ import { createRunLog, newRunId, type RunLog } from "./runlog.js";
  *   Sonnet 5.5 rejects it and uses `between_tools` instead. Opus 5.5 and the
  *   Fable / Mythos models cannot turn thinking off (we omit `thinking`).
  * - Opus 5.5, Sonnet 5.5, Fable 5.1+/Mythos 5.1+ reject forced tool_choice.
+ * - Effort (`output_config.effort`, EFFORT): Haiku 4.5, Sonnet 4.5 and older
+ *   reject it; Opus 4.5 takes low..high, Opus/Sonnet 4.6 low..high and max.
+ *   Haiku 5.5, Opus 5 and Sonnet 5.5 turn thinking off only at effort high
+ *   or below, so xhigh/max with THINKING_BUDGET=0 is lowered to high.
  */
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface ModelPolicy {
   thinking: Anthropic.ThinkingConfigParam | undefined;
   /** Force the paint tool via tool_choice (else `auto` + prompt instruction). */
   forceTool: boolean;
+  /** Effort to send; undefined = omit (the model's default). */
+  effort?: Effort;
+  /** Why the configured effort was changed or dropped. */
+  effortNote?: string;
 }
 
 const LEGACY_BUDGET_MODELS = /^claude-(haiku-4-5|sonnet-4-5|opus-4-5|opus-4-1|opus-4-0|sonnet-4-0|opus-4|sonnet-4|3)/;
 const NO_FORCED_TOOL = /^claude-(opus-5-5|sonnet-5-5|fable-5-[1-9]|mythos-5-[1-9])/;
 const CANNOT_DISABLE_THINKING = /^claude-(opus-5-5|fable|mythos)/;
 const BETWEEN_TOOLS_ONLY = /^claude-sonnet-5-5/;
+const NO_EFFORT = /^claude-(haiku-4-5|sonnet-4-5|opus-4-1|opus-4-2|sonnet-4-2|3)/;
+const EFFORT_UP_TO_HIGH = /^claude-opus-4-5/;
+const NO_XHIGH = /^claude-(opus-4-6|sonnet-4-6)/;
+const THINKING_OFF_UP_TO_HIGH = /^claude-(haiku-5-5|opus-5$|sonnet-5-5)/;
 
-export function modelPolicy(model: string, thinkingBudget: number, maxTokens: number): ModelPolicy {
+export function modelPolicy(model: string, thinkingBudget: number, maxTokens: number, effort?: Effort): ModelPolicy {
+  const policy = thinkingPolicy(model, thinkingBudget, maxTokens);
+  if (!effort) return policy;
+  if (NO_EFFORT.test(model)) return { ...policy, effortNote: `${model} does not take effort; EFFORT=${effort} ignored` };
+  const off = policy.thinking?.type === "disabled" || policy.thinking?.type === "between_tools";
+  const tooHigh = effort === "xhigh" || effort === "max";
+  if (tooHigh && EFFORT_UP_TO_HIGH.test(model)) return { ...policy, effort: "high", effortNote: `${model} takes effort up to high; EFFORT=${effort} sent as high` };
+  if (effort === "xhigh" && NO_XHIGH.test(model)) return { ...policy, effort: "high", effortNote: `${model} has no xhigh; sent as high` };
+  if (tooHigh && off && THINKING_OFF_UP_TO_HIGH.test(model)) {
+    return { ...policy, effort: "high", effortNote: `thinking off needs effort high or below on ${model}; EFFORT=${effort} sent as high (set THINKING_BUDGET>0 for ${effort})` };
+  }
+  return { ...policy, effort };
+}
+
+function thinkingPolicy(model: string, thinkingBudget: number, maxTokens: number): ModelPolicy {
   if (thinkingBudget > 0) {
     if (LEGACY_BUDGET_MODELS.test(model)) {
       // budget_tokens must be >= 1024 and < max_tokens.
@@ -263,7 +291,8 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
 
 export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c)) {
   const client = new Anthropic({ apiKey: c.ANTHROPIC_API_KEY || undefined });
-  const policy = modelPolicy(c.MODEL, c.THINKING_BUDGET, c.MAX_OUTPUT_TOKENS);
+  const policy = modelPolicy(c.MODEL, c.THINKING_BUDGET, c.MAX_OUTPUT_TOKENS, c.EFFORT);
+  if (policy.effortNote) console.warn(`[vanbot] ${policy.effortNote}`);
   const tool = buildPaintTool(c);
   const systemPrompt = buildSystemPrompt(c, { toolForced: policy.forceTool });
   /** Each master's tool and system prompt, built once. */
@@ -275,7 +304,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
   };
 
   console.log(
-    `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD} steps=${minSteps(c)}..${c.MAX_STEPS_PER_INSTRUCTION}${c.STEP_PHASES ? " phases" : ""}`,
+    `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} effort=${policy.effort ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD} steps=${minSteps(c)}..${c.MAX_STEPS_PER_INSTRUCTION}${c.STEP_PHASES ? " phases" : ""}`,
   );
 
   /**
@@ -357,6 +386,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
       messages,
     };
     if (policy.thinking) params.thinking = policy.thinking;
+    if (policy.effort) params.output_config = { effort: policy.effort };
     rec.step = isDraft ? 0 : step;
     if (isDraft) rec.draft = true;
     rec.userText = userTexts(messages[messages.length - 1]);
@@ -371,6 +401,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
         materials: master ? { medium: master.medium, paper: master.paper } : { ...materials, paper: userPaper ?? c.PAPER_TEXTURE ?? materials.paper, medium: userMedium ?? materials.medium },
         model: c.MODEL,
         thinking: policy.thinking?.type ?? "default",
+        effort: policy.effort ?? "default",
         toolChoice: policy.forceTool ? "forced" : "auto",
         maxSteps,
         minSteps: minStepCount,
