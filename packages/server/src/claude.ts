@@ -18,7 +18,15 @@ import {
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
 import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterStrokesPerStep } from "./master-prompt.js";
-import { buildHistoryText, buildInstructionText, buildPaintingPrompt, buildSystemPrompt, minSteps } from "./prompt.js";
+import {
+  buildAfterDraftText,
+  buildDraftText,
+  buildHistoryText,
+  buildInstructionText,
+  buildPaintingPrompt,
+  buildSystemPrompt,
+  minSteps,
+} from "./prompt.js";
 import { createRunLog, newRunId, type RunLog } from "./runlog.js";
 
 /**
@@ -77,11 +85,16 @@ export interface PaintArgs {
   runId?: string;
   /** Run log: the picture the run paints on. */
   pictureId?: string;
+  /** Paint the draft (study) before step 1 instead of a step (DRAFT_STEP). */
+  draft?: boolean;
 }
 
 /** What one step leaves for the run log, filled in while it runs. */
 interface StepRecord {
+  /** 0 = the draft (study) before step 1. */
   step?: number;
+  /** The draft call (DRAFT_STEP): its strokes went onto a scratch canvas. */
+  draft?: boolean;
   /** The run header's fields (written with the run's first logged step). */
   header?: Record<string, unknown>;
   /** The text blocks of the last user message: the step's own prompt. */
@@ -123,7 +136,7 @@ export interface PaintResult {
   done: boolean;
   usage: PaintUsage;
   /** Claude's reply for the client's transcript; missing = start a fresh conversation next step. */
-  turn?: { assistant: Record<string, unknown>[]; cutOff: boolean };
+  turn?: { assistant: Record<string, unknown>[]; cutOff: boolean; warnings?: string[] };
   strokes: number;
 }
 
@@ -166,17 +179,30 @@ const pngBlock = (data: string): Anthropic.ImageBlockParam => ({
  * The conversation for one step. The first user message holds the previous
  * instructions, the canvas and the instruction; each earlier step adds
  * Claude's reply and a tool result with the next canvas and the step text.
+ * With DRAFT_STEP the first turn may be the draft (study): its tool result
+ * shows the scratch canvas with the draft and then step 1's text, and the
+ * draft call itself (`args.draft`) gets the draft text instead of step 1's.
  * Earlier turns are rebuilt byte for byte the same in every request, so the
  * conversation only grows (prompt caching, preserved thinking).
  */
 export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master): Anthropic.MessageParam[] {
   const turns = args.transcript ?? [];
+  const hasDraft = turns[0]?.draft === true;
+  if (turns.some((t, i) => t.draft && i > 0)) throw new PaintError("Invalid request: only the first transcript turn may be the draft", 400);
+  if (args.draft || hasDraft) {
+    if (master) throw new PaintError("Invalid request: masters paint no draft", 400);
+    if (!c.DRAFT_STEP) throw new PaintError("Invalid request: the draft step is off (DRAFT_STEP)", 400);
+    if (args.draft && (turns.length > 0 || args.step !== 1)) throw new PaintError("Invalid request: the draft comes before step 1, with an empty transcript", 400);
+    if (hasDraft && !turns[0].draftImage) throw new PaintError("Invalid request: the draft turn has no draftImage", 400);
+  }
+  const stepTurns = turns.filter((t) => !t.draft);
   const step = Math.min(args.step, master ? masterSteps(master) : c.MAX_STEPS_PER_INSTRUCTION);
-  const firstStep = step - turns.length;
+  const firstStep = step - stepTurns.length;
   if (firstStep < 1) throw new PaintError("Invalid request: the transcript is longer than the steps so far", 400);
+  if (hasDraft && firstStep !== 1) throw new PaintError("Invalid request: the draft turn must be followed by step 1", 400);
   const images = [...turns.map((t) => t.image), args.imageBase64];
-  let total = Math.max(0, args.totalStrokesSoFar - turns.reduce((a, t) => a + t.strokes, 0));
-  const text = (k: number, afterOwnCall: boolean, cutOff?: boolean, warnings?: string[]) =>
+  let total = Math.max(0, args.totalStrokesSoFar - stepTurns.reduce((a, t) => a + t.strokes, 0));
+  const text = (k: number, afterOwnCall: boolean, cutOff?: boolean, warnings?: string[], afterDraft?: boolean) =>
     master
       ? buildMasterStepText(master, { subject: args.instruction, step: k, totalStrokesSoFar: total, planField: c.PLAN_FIELD, afterOwnCall, cutOff, warnings })
       : buildInstructionText({
@@ -190,6 +216,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
       afterOwnCall,
       cutOff,
       warnings,
+      afterDraft,
     });
 
   const messages: Anthropic.MessageParam[] = [
@@ -199,24 +226,32 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
         // A master paints one subject per sheet: there are no earlier instructions.
         ...(master ? [] : [{ type: "text" as const, text: buildHistoryText(args.previousInstructions) }]),
         pngBlock(images[0]),
-        { type: "text", text: text(firstStep, false) },
+        {
+          type: "text",
+          text:
+            args.draft || hasDraft
+              ? buildDraftText({ instruction: args.instruction, maxStrokes: c.DRAFT_MAX_STROKES, planField: c.PLAN_FIELD })
+              : text(firstStep, false),
+        },
       ],
     },
   ];
+  /** The step of the call in the next turn. */
+  let k = firstStep;
   turns.forEach((turn, i) => {
     const id = paintCallId(turn.assistant);
-    total += turn.strokes;
     messages.push({ role: "assistant", content: turn.assistant as unknown as Anthropic.ContentBlockParam[] });
-    messages.push({
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: id,
-          content: [pngBlock(images[i + 1]), { type: "text", text: text(firstStep + i + 1, true, turn.cutOff, turn.warnings) }],
-        },
-      ],
-    });
+    let content: Anthropic.ToolResultBlockParam["content"];
+    if (turn.draft) {
+      // The draft painted nothing on the real canvas: show the scratch canvas, then ask for step 1.
+      const after = `${buildAfterDraftText({ cutOff: turn.cutOff, warnings: turn.warnings })}\n\n${text(k, false, undefined, undefined, true)}`;
+      content = [pngBlock(turn.draftImage!), { type: "text", text: after }];
+    } else {
+      total += turn.strokes;
+      k++;
+      content = [pngBlock(images[i + 1]), { type: "text", text: text(k, true, turn.cutOff, turn.warnings) }];
+    }
+    messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] });
   });
 
   // Cache the conversation so far: the next step of this instruction reads it.
@@ -270,6 +305,9 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
     if (!runLog.has(runId)) runLog.append(runId, { type: "run", runId, pictureId: args.pictureId, ...rec.header });
     const step = rec.step ?? args.step;
     const { header: _h, strokes, ...rest } = rec;
+    // The draft's result reaches the server with the next request (step 1's transcript).
+    const draftTurn = args.transcript?.[0]?.draft ? args.transcript[0] : undefined;
+    const draftImage = draftTurn?.draftImage && step === 1 ? runLog.png(`${runId}/draft.png`, draftTurn.draftImage) : undefined;
     runLog.append(runId, {
       type: "step",
       ...rest,
@@ -279,6 +317,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
       totalStrokesSoFar: args.totalStrokesSoFar,
       painted: strokes.length,
       image: runLog.png(`${runId}/step-${step}.png`, args.imageBase64),
+      ...(draftImage ? { draftImage } : {}),
       ...(error ? { error: { message: error.message, status: error.status } } : {}),
       strokes,
     });
@@ -288,7 +327,9 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
     const master = findMaster(args.style);
     const maxSteps = master ? masterSteps(master) : c.MAX_STEPS_PER_INSTRUCTION;
     const minStepCount = master ? Math.min(master.minSteps, maxSteps) : minSteps(c);
-    const maxStrokes = master ? masterStrokesPerStep(c, master) : c.MAX_STROKES_PER_STEP;
+    const stepStrokes = master ? masterStrokesPerStep(c, master) : c.MAX_STROKES_PER_STEP;
+    const isDraft = args.draft === true;
+    const maxStrokes = isDraft ? c.DRAFT_MAX_STROKES : stepStrokes;
     const step = Math.min(args.step, maxSteps);
     const messages = buildMessages(args, c, master);
 
@@ -316,7 +357,8 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
       messages,
     };
     if (policy.thinking) params.thinking = policy.thinking;
-    rec.step = step;
+    rec.step = isDraft ? 0 : step;
+    if (isDraft) rec.draft = true;
     rec.userText = userTexts(messages[messages.length - 1]);
     if (runLog.enabled) {
       rec.header = {
@@ -332,7 +374,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
         toolChoice: policy.forceTool ? "forced" : "auto",
         maxSteps,
         minSteps: minStepCount,
-        maxStrokes,
+        maxStrokes: stepStrokes,
         config: {
           canvas: [c.CANVAS_WIDTH, c.CANVAS_HEIGHT],
           background: c.BACKGROUND_COLOR,
@@ -340,6 +382,8 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
           gridOverlay: c.GRID_OVERLAY,
           planField: c.PLAN_FIELD,
           stepPhases: c.STEP_PHASES,
+          draftStep: c.DRAFT_STEP,
+          draftMaxStrokes: c.DRAFT_MAX_STROKES,
           thinkingBudget: c.THINKING_BUDGET,
         },
         system: system.map((b) => runLog.text(b.text)),
@@ -347,7 +391,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
       };
     }
 
-    const tag = `[paint step ${step}/${maxSteps} ${master ? `master=${master.id}` : `style=${style.id}`}${messages.length > 1 ? ` turns=${(messages.length - 1) / 2}` : ""}]`;
+    const tag = `[paint ${isDraft ? "draft" : `step ${step}/${maxSteps}`} ${master ? `master=${master.id}` : `style=${style.id}`}${messages.length > 1 ? ` turns=${(messages.length - 1) / 2}` : ""}]`;
 
     // Effect defaults: stroke field → medium chosen by the person → call-level
     // medium → the artist's own medium; texture: the artist's own texture
@@ -454,6 +498,12 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
     const toolUse = message.content.find(
       (b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === PAINT_TOOL_NAME,
     );
+    if (!toolUse && isDraft) {
+      // No study: step 1 starts in a fresh conversation.
+      console.warn(`${tag} no paint call in the response; going on without a draft`);
+      rec.done = false;
+      return { done: false, usage, strokes: 0 };
+    }
     if (!toolUse) {
       // Possible with tool_choice auto: treat as zero strokes, done.
       console.warn(`${tag} no paint call in the response; treating as done with 0 strokes`);
@@ -484,7 +534,9 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
       console.warn(`${tag} hit MAX_OUTPUT_TOKENS; the stroke list was cut off`);
       done = false; // let the next step continue the work
     }
-    if (done && step < minStepCount && emitted > 0) {
+    if (isDraft) {
+      done = false; // the draft is never the painting: step 1 follows
+    } else if (done && step < minStepCount && emitted > 0) {
       // Too early to stop: the next step reviews the result and continues.
       // A step that paints nothing may stop at any time (nothing to change).
       console.log(`${tag} done=true before step ${minStepCount} (${master ? "the master's minimum" : "MIN_STEPS_PER_INSTRUCTION"}); continuing`);

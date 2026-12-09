@@ -18,6 +18,8 @@ export interface PublicConfig {
   paperTexture?: string;
   /** RUN_LOG is on: the client reports how each run ended (POST /api/runlog). */
   runLog?: boolean;
+  /** DRAFT_STEP is on: before step 1 the client asks for a discarded study (`draft: true`). */
+  draftStep?: boolean;
 }
 
 /** Id of one instruction's run in the run log (also its file name). */
@@ -40,6 +42,13 @@ export const StepTurnSchema = z.object({
   cutOff: z.boolean().optional(),
   /** Notes from sanitizing that step's strokes (dropped, ignored or clamped input). */
   warnings: z.array(z.string().max(300)).max(200).optional(),
+  /**
+   * The turn was the draft (study) before step 1: its strokes went onto a
+   * scratch copy of the canvas, not the real one. Only the first turn may be one.
+   */
+  draft: z.boolean().optional(),
+  /** Draft turns: base64 PNG of the scratch canvas with the draft painted (grid as sent to Claude). */
+  draftImage: z.string().min(1).optional(),
 });
 export type StepTurn = z.infer<typeof StepTurnSchema>;
 
@@ -66,6 +75,12 @@ export const PaintRequestSchema = z.object({
   runId: RunIdSchema.optional(),
   /** Run log: the id of the picture the run paints on. */
   pictureId: RunIdSchema.optional(),
+  /**
+   * Paint the draft (DRAFT_STEP): a quick study on a scratch copy of the
+   * canvas, before step 1. Send with step 1 and an empty transcript; the
+   * reply goes back as the first transcript turn, with `draft` and `draftImage`.
+   */
+  draft: z.boolean().optional(),
 });
 export type PaintRequest = z.input<typeof PaintRequestSchema>;
 

@@ -216,6 +216,8 @@ function repaintSource(): string[] {
 
 /** Open/closed state of each instruction's notes the person toggled; untoggled, only the latest is open. */
 const notesOpen = new WeakMap<InstructionRecord, boolean>();
+/** The scratch canvas with each instruction's draft (DRAFT_STEP); kept for this session only, not saved. */
+const draftCanvases = new WeakMap<InstructionRecord, HTMLCanvasElement>();
 
 /** Claude's plan and review for each step of one instruction, collapsible. */
 function renderNotes(rec: InstructionRecord, latest: boolean): HTMLElement {
@@ -225,15 +227,26 @@ function renderNotes(rec: InstructionRecord, latest: boolean): HTMLElement {
   details.open = notesOpen.get(rec) ?? latest;
   details.addEventListener("toggle", () => notesOpen.set(rec, details.open));
   const summary = document.createElement("summary");
-  summary.textContent = `Painter's notes${plans.length > 1 ? ` · ${plans.length} steps` : ""}`;
+  const realPlans = plans.filter((p) => p.step >= 1).length;
+  summary.textContent = `Painter's notes${realPlans > 1 ? ` · ${realPlans} steps` : ""}`;
   details.append(summary);
-  const multi = rec.steps.length > 1 || plans.some((p) => p.step > 1);
+  const draft = draftCanvases.get(rec);
+  if (draft) {
+    const figure = document.createElement("figure");
+    figure.className = "draft";
+    const caption = document.createElement("figcaption");
+    caption.className = "step";
+    caption.textContent = "Study · thrown away";
+    figure.append(caption, draft);
+    details.append(figure);
+  }
+  const multi = rec.steps.length > 1 || plans.some((p) => p.step !== 1);
   for (const p of plans) {
     const para = document.createElement("p");
     if (multi) {
       const label = document.createElement("span");
       label.className = "step";
-      label.textContent = p.step === 1 ? "Plan" : `Step ${p.step} · review`;
+      label.textContent = p.step === 0 ? "Study" : p.step === 1 ? "Plan" : `Step ${p.step} · review`;
       para.append(label);
     }
     para.append(p.text);
@@ -262,7 +275,7 @@ function renderMessages() {
     meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}`;
     div.append(meta);
     messagesEl.append(div);
-    if (rec.plans?.length) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
+    if (rec.plans?.length || draftCanvases.has(rec)) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
   }
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
@@ -572,6 +585,16 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
   let transcriptBytes = 0;
 
   try {
+    if (config.draftStep && !master) {
+      const draft = await paintDraft(record, { instruction, previousInstructions, style, medium, paper, runId }, signal, label);
+      usageIn += draft.usageIn;
+      usageOut += draft.usageOut;
+      if (signal.aborted) throw new DOMException("Stopped", "AbortError");
+      if (draft.turn) {
+        transcript = [draft.turn];
+        transcriptBytes = draft.turn.image.length + (draft.turn.draftImage?.length ?? 0) + JSON.stringify(draft.turn.assistant).length;
+      }
+    }
     for (let step = 1; step <= maxSteps; step++) {
       setStatus(`${label}Painting… step ${step}/${maxSteps} · ${total} strokes`);
       const image = canvasToBase64Png(canvas, config.gridOverlay);
@@ -648,6 +671,72 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
     result: { strokes: total, steps: record.steps.length, stopped, error, usageIn, usageOut },
   });
   return { total, usageIn, usageOut, steps: record.steps.length, error, stopped };
+}
+
+/**
+ * The draft (DRAFT_STEP): Claude paints a quick study of the instruction on a
+ * scratch copy of the canvas, shown in the painter's notes. Returns the turn
+ * that step 1 continues from (missing if there is no usable draft). An error
+ * other than Stop only loses the draft: step 1 then starts without it.
+ */
+async function paintDraft(
+  record: InstructionRecord,
+  req: { instruction: string; previousInstructions: string[]; style: string; medium: string; paper: string; runId: string },
+  signal: AbortSignal,
+  label: string,
+): Promise<{ turn?: StepTurn; usageIn: number; usageOut: number }> {
+  const scratch = document.createElement("canvas");
+  scratch.width = canvas.width;
+  scratch.height = canvas.height;
+  const scratchCtx = get2d(scratch);
+  scratchCtx.drawImage(canvas, 0, 0);
+  draftCanvases.set(record, scratch);
+  renderMessages();
+  const image = canvasToBase64Png(canvas, config.gridOverlay);
+  let n = 0;
+  setStatus(`${label}Painting a study…`);
+  renderer.dry();
+  try {
+    const end = await paintStep(
+      {
+        instruction: req.instruction,
+        previousInstructions: req.previousInstructions,
+        image,
+        step: 1,
+        totalStrokesSoFar: 0,
+        transcript: [],
+        style: req.style,
+        medium: req.medium || undefined,
+        paper: req.paper || undefined,
+        runId: req.runId,
+        pictureId,
+        draft: true,
+      },
+      signal,
+      (raw) => {
+        const [stroke] = sanitizeStrokes([raw], { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight, background }).strokes;
+        if (!stroke) return;
+        // No animation: the study is drawn as it arrives, in the notes.
+        renderer.renderStroke(scratchCtx, stroke);
+        n++;
+        setStatus(`${label}Painting a study… · ${n} strokes`);
+      },
+      (plan) => {
+        (record.plans ??= []).push({ step: 0, text: plan });
+        renderMessages();
+      },
+    );
+    renderer.dry();
+    const usage = { usageIn: end.usage.input, usageOut: end.usage.output };
+    if (!end.turn || n === 0) return usage;
+    const draftImage = canvasToBase64Png(scratch, config.gridOverlay);
+    return { ...usage, turn: { image, assistant: end.turn.assistant, strokes: n, cutOff: end.turn.cutOff, warnings: end.turn.warnings, draft: true, draftImage } };
+  } catch (err) {
+    renderer.dry();
+    if ((err as Error).name === "AbortError" || signal.aborted) throw err;
+    console.warn(`Draft failed, painting without it: ${(err as Error).message}`);
+    return { usageIn: 0, usageOut: 0 };
+  }
 }
 
 function tokensText(r: { usageIn: number; usageOut: number }) {

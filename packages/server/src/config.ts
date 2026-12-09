@@ -47,6 +47,10 @@ const EnvSchema = z.object({
   PLAN_FIELD: bool.default(true),
   /** Experimental: give each step a phase (sketch, big picture, details, detail fixes). */
   STEP_PHASES: bool.default(false),
+  /** Before step 1, a discarded study on a scratch copy of the canvas, so Claude sees how its strokes look. */
+  DRAFT_STEP: bool.default(false),
+  /** Most strokes in the draft (a quick study, not a full painting). */
+  DRAFT_MAX_STROKES: int(60, 1, 2000),
   ANIMATION_MS_PER_STROKE: int(25, 0, 5000),
   DEFAULT_STYLE: z
     .string()
@@ -102,6 +106,7 @@ export function publicConfig(c: ServerConfig = config): PublicConfig {
     defaultStyle: c.DEFAULT_STYLE,
     paperTexture: c.PAPER_TEXTURE,
     runLog: c.RUN_LOG,
+    draftStep: c.DRAFT_STEP,
   };
 }
 
