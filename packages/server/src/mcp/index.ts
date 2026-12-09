@@ -27,3 +27,17 @@ console.error(`[mcp] VanBot MCP server ready (canvas ${config.CANVAS_WIDTH}×${c
 // "close" too: a client that dies may close the pipe without a clean end.
 process.stdin.on("end", () => process.exit(0));
 process.stdin.on("close", () => process.exit(0));
+// Watchdog: if the Claude app that started this server is gone without
+// closing the pipe (a crash, a killed process), exit instead of holding the
+// live view port for good.
+const parentPid = process.ppid;
+setInterval(() => {
+  try {
+    process.kill(parentPid, 0);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ESRCH") {
+      console.error(`[mcp] the process that started this server (${parentPid}) is gone: exiting`);
+      process.exit(0);
+    }
+  }
+}, 5000).unref();

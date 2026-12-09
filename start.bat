@@ -4,6 +4,7 @@ rem   start.bat        API server and client, opens the app
 rem   start.bat test   same, but opens the brush test page (works without an API key)
 rem   start.bat live   only opens the live view of the VanBot MCP server the Claude app runs
 rem Without "live" the live view also opens, if the MCP server is running.
+rem Both print every running live view address, if there is more than one.
 rem Stop with Ctrl+C in this window (answer Y), or just close the window.
 setlocal
 cd /d "%~dp0"
@@ -64,7 +65,9 @@ call npm run dev
 endlocal
 exit /b
 
-rem Opens the MCP server's live view (its port is read from .vanbot-live.json).
+rem Opens the newest VanBot MCP server's live view, whatever port it got.
+rem tools\live-url.mjs also stops leftover MCP servers whose Claude app is gone,
+rem and lists all live views if several Claude chats or sessions run one.
 rem Sets errorlevel 1 if none is running; tools\live-url.mjs prints why.
 :open_live
 set "LIVE_URL="
