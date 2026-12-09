@@ -4,6 +4,7 @@ import type { MediumParams } from "./media.js";
 import { maskScale, renderCoverage, stampRects } from "./mask.js";
 import { computeStamps } from "./sampling.js";
 import type { BrushShape, SanitizedStroke } from "./schema.js";
+import { commitSurface, createSurface, type SurfaceMap } from "./surface.js";
 import { clamp01, lru, parseHex, smoothstep } from "./util.js";
 
 /**
@@ -126,6 +127,17 @@ export interface BrushRenderer {
   dry(): void;
   /** Get (cached) tip mask for a stroke at a given reference size. */
   getTip(stroke: TipParams, size: number): BrushTip;
+  /**
+   * The paint surface (thickness map, see surface.ts) of the canvas `ctx`
+   * paints on: every finished stroke (progress 1) is added to it. Animation
+   * frames are not, so draw a stroke gradually and finish it with progress 1.
+   */
+  surface(ctx: Context2DLike): SurfaceMap;
+  /**
+   * Replace the surface of a canvas: `null` = bare ground (after clearing the
+   * canvas), or a copy kept with an undo snapshot (see cloneSurface).
+   */
+  setSurface(ctx: Context2DLike, map: SurfaceMap | null): void;
 }
 
 /** Create a brush renderer with its own tip cache. */
@@ -164,6 +176,18 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     return m;
   };
 
+  // Paint surface per target canvas (see surface.ts).
+  const surfaces = new WeakMap<object, SurfaceMap>();
+  const surfaceFor = (ctx: Context2DLike): SurfaceMap => {
+    const { width, height } = ctx.canvas;
+    let m = surfaces.get(ctx.canvas);
+    if (!m || m.width !== width || m.height !== height) {
+      m = createSurface(width, height);
+      surfaces.set(ctx.canvas, m);
+    }
+    return m;
+  };
+
   // Animation cache of the stroke being drawn gradually (one at a time), for
   // one canvas and wet map version.
   let revealSlot: { stroke: SanitizedStroke; canvas: object; W: number; H: number; version: number; cache: RevealCache } | null = null;
@@ -191,7 +215,7 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
       const tip = getTip(stroke, Math.min(MAX_TIP_SIZE, Math.max(1, Math.ceil(maxW / scale))));
       const wet = wetFor(ctx);
       const before = wet.version;
-      renderTexturedStroke(ctx, stroke, progress, {
+      const L = renderTexturedStroke(ctx, stroke, progress, {
         factory,
         tip,
         scale,
@@ -201,6 +225,7 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
         reveal: (st, W, H, create) => reveal(ctx.canvas, wet, st, W, H, create),
       });
       if (wet.version !== before) wetSinceDry = true;
+      if (L) commitSurface(surfaceFor(ctx), stroke, L.pixels, L);
       return;
     }
     const allStamps = computeStamps(stroke);
@@ -252,6 +277,7 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
     ctx.globalCompositeOperation = "source-over";
     ctx.drawImage(layer, bx, by, bw, bh);
     ctx.restore();
+    if (progress >= 1) commitSurface(surfaceFor(ctx), stroke, d, { bx, by, bw, bh });
   };
 
   return {
@@ -268,6 +294,11 @@ export function createBrushRenderer(factory: CanvasFactory, cacheSize = 64): Bru
       revealSlot = null;
     },
     getTip,
+    surface: surfaceFor,
+    setSurface(ctx, map) {
+      if (map && (map.width !== ctx.canvas.width || map.height !== ctx.canvas.height)) map = null;
+      surfaces.set(ctx.canvas, map ? { width: map.width, height: map.height, data: map.data.slice() } : createSurface(ctx.canvas.width, ctx.canvas.height));
+    },
   };
 }
 

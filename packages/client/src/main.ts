@@ -1,5 +1,7 @@
 import {
+  cloneSurface,
   createBrushRenderer,
+  finishPainting,
   pathLength,
   fillBackground,
   findMaster,
@@ -20,8 +22,11 @@ import {
   type RunLogEvent,
   type PublicConfig,
   type Master,
+  type Medium,
+  type Paper,
   type SanitizedStroke,
   type StepTurn,
+  type SurfaceMap,
 } from "@vanbot/shared";
 import { showArtistInfo, showMasterInfo } from "./artist-info.js";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
@@ -32,6 +37,9 @@ import { parseStrokeFile, type InstructionRecord, type StrokeLogFile } from "./s
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("canvas");
 const ctx = get2d(canvas);
+/** The finished look (see finish.ts), shown over the canvas while idle. */
+const finishedCanvas = $<HTMLCanvasElement>("finished");
+const finishToggle = $<HTMLInputElement>("finish");
 const messagesEl = $<HTMLDivElement>("messages");
 const statusEl = $<HTMLDivElement>("status");
 const input = $<HTMLTextAreaElement>("instruction");
@@ -99,7 +107,7 @@ interface PictureSettings {
   paper: string;
 }
 /** Each undo entry restores the canvas, the history and its settings as they were before. */
-const undoStack: { image: ImageData; history: InstructionRecord[]; background: string; settings: PictureSettings }[] = [];
+const undoStack: { image: ImageData; surface: SurfaceMap; history: InstructionRecord[]; background: string; settings: PictureSettings }[] = [];
 let busy = false;
 let abort: AbortController | null = null;
 /** Run log: the picture on the canvas (a new one with every cleared canvas). */
@@ -113,6 +121,7 @@ function setStatus(text: string, isError = false) {
 }
 
 function updateButtons() {
+  scheduleFinish();
   buttons.send.disabled = busy;
   input.disabled = busy;
   buttons.stop.disabled = !busy;
@@ -283,6 +292,7 @@ function renderMessages() {
 function pushUndo() {
   undoStack.push({
     image: ctx.getImageData(0, 0, canvas.width, canvas.height),
+    surface: cloneSurface(renderer.surface(ctx)),
     history: [...history],
     background,
     settings: currentSettings(),
@@ -295,7 +305,58 @@ function clearCanvas() {
   renderer.dry();
   background = paperColor();
   fillBackground(ctx, background);
+  renderer.setSurface(ctx, null);
 }
+
+// ---- finished look ----
+const FINISH_KEY = "vanbot.finish";
+
+/** The picture's medium and paper, as the server resolves them for new strokes. */
+function pictureMaterials(): { medium: Medium; paper: Paper } {
+  const master = currentMaster();
+  if (master) return { medium: master.medium as Medium, paper: master.paper as Paper };
+  const style = findStyle(styleSelect.value);
+  const medium = isMedium(mediumSelect.value) ? mediumSelect.value : (style?.defaultMedium ?? "digital");
+  const paper = paperSelect.value || defaultPaper().paper;
+  return { medium, paper: isPaper(paper) ? paper : "smooth" };
+}
+
+/** Paint the finished look of the canvas onto the overlay canvas and return it. */
+function renderFinished(): HTMLCanvasElement {
+  if (finishedCanvas.width !== canvas.width || finishedCanvas.height !== canvas.height) {
+    finishedCanvas.width = canvas.width;
+    finishedCanvas.height = canvas.height;
+  }
+  finishPainting(ctx, get2d(finishedCanvas), renderer.surface(ctx), pictureMaterials());
+  return finishedCanvas;
+}
+
+let finishTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * Show the finished look while nothing is being painted (the plain canvas
+ * while strokes are drawn). Called from updateButtons, i.e. whenever busy changes.
+ */
+function scheduleFinish() {
+  if (finishTimer) clearTimeout(finishTimer);
+  finishTimer = null;
+  if (busy || !finishToggle.checked) {
+    finishedCanvas.hidden = true;
+    return;
+  }
+  // After the page has updated (it takes a few hundred ms on a big canvas).
+  finishTimer = setTimeout(() => {
+    finishTimer = null;
+    if (busy || !finishToggle.checked) return;
+    renderFinished();
+    finishedCanvas.hidden = false;
+  }, 30);
+}
+
+finishToggle.checked = localStorage.getItem(FINISH_KEY) === "1";
+finishToggle.addEventListener("change", () => {
+  localStorage.setItem(FINISH_KEY, finishToggle.checked ? "1" : "0");
+  scheduleFinish();
+});
 
 // ---- draw speed and stroke animation ----
 function drawSpeed(): DrawSpeed {
@@ -775,6 +836,7 @@ async function paintInstruction(instruction: string, opts: { undoPushed?: boolea
 
 function restoreUndo(entry: (typeof undoStack)[number]) {
   ctx.putImageData(entry.image, 0, 0);
+  renderer.setSurface(ctx, entry.surface);
   renderer.dry();
   history = entry.history;
   background = entry.background;
@@ -893,7 +955,8 @@ buttons.repaint.addEventListener("click", async () => {
 
 buttons.export.addEventListener("click", () => {
   reportRuns({ runIds: runIdsOf(history), action: "export" });
-  canvas.toBlob((b) => b && downloadBlob(b, `vanbot-${Date.now()}.png`), "image/png");
+  const source = finishToggle.checked ? renderFinished() : canvas;
+  source.toBlob((b) => b && downloadBlob(b, `vanbot-${Date.now()}.png`), "image/png");
 });
 
 buttons.save.addEventListener("click", () => {
@@ -931,6 +994,7 @@ loadFile.addEventListener("change", async () => {
     history = [];
     background = parsed.background!;
     fillBackground(ctx, background);
+    renderer.setSurface(ctx, null);
     const first = parsed.instructions.find((r) => r.style !== undefined);
     if (first) applySettings({ style: first.style, medium: first.medium ?? "", paper: first.paper ?? "" });
   }
@@ -975,7 +1039,9 @@ buttons.replay.addEventListener("click", async () => {
   // The canvas is the background plus all strokes in the history, so
   // repainting them reproduces it. Restore the exact image at the end anyway.
   const finalImage = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const finalSurface = cloneSurface(renderer.surface(ctx));
   fillBackground(ctx, background);
+  renderer.setSurface(ctx, null);
   const total = history.reduce((a, r) => a + r.steps.reduce((b, s) => b + s.length, 0), 0);
   let done = 0;
   outer: for (const rec of history) {
@@ -988,6 +1054,7 @@ buttons.replay.addEventListener("click", async () => {
     }
   }
   ctx.putImageData(finalImage, 0, 0);
+  renderer.setSurface(ctx, finalSurface);
   busy = false;
   abort = null;
   updateButtons();
@@ -1031,6 +1098,7 @@ passwordForm.addEventListener("submit", (e) => {
   styleSelect.append(artists, masters);
 }
 function showStyleHint() {
+  scheduleFinish(); // the medium and paper may have changed
   const master = currentMaster();
   const style = findStyle(styleSelect.value);
   styleHint.textContent = master?.description ?? style?.description ?? "";
@@ -1091,6 +1159,7 @@ mediumSelect.addEventListener("change", () => {
 });
 paperSelect.addEventListener("change", () => {
   localStorage.setItem(PAPER_KEY, paperSelect.value);
+  scheduleFinish();
 });
 
 // ---- startup ----

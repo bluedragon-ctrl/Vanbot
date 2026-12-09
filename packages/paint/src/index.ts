@@ -36,3 +36,7 @@ export type * from "./canvas-types.js";
 // Media and papers.
 export { DEFAULT_MEDIUM, MEDIA, MEDIUM_PARAMS, isMedium, type Medium, type MediumParams } from "./media.js";
 export { DEFAULT_PAPER, PAPERS, PAPER_PARAMS, isPaper, type Paper, type PaperParams } from "./paper.js";
+
+// Paint surface and the finishing pass (lit relief, canvas or paper ground).
+export { SURFACE_BODY, cloneSurface, createSurface, type SurfaceMap } from "./surface.js";
+export { defaultGround, finishPainting, finishPixels, type FinishOptions, type Ground } from "./finish.js";

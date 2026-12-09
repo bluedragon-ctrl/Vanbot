@@ -158,6 +158,11 @@ Put them in one table in `shared/src/media.ts`, e.g. `{ bristles, bristleContras
 - [x] `charcoal` and `pencil` media with a `dryTooth` effect (pigment only on the paper's peaks; light pressure, i.e. low coverage or opacity, leaves the valleys white; soft wide strokes are smudges with less tooth). Charcoal uses a coarse tooth on smooth paper, pencil a fine one. "Pencil sketch" and "Charcoal drawing" personas (cold paper); prompt line on hatching and smudging.
 - [x] Haiku subagent check (pencil: oak by a path, cat on a windowsill; charcoal: stormy lighthouse, pears and jug; 2 steps each). Pencil lines and hatching read well. Fixes: soft, wide strokes are smudges (little tooth, opacity = tone) and only hard or thin marks treat opacity as pressure (low-opacity smudges had turned into static); firm charcoal fills more of the tooth (darks looked like static, not velvety). Prompt: how firm a dry mark is, minimum width/opacity for fine lines, hatching vs "no regular rows", erasing with soft background-colour strokes instead of hard rectangles. Remaining weaknesses were Haiku's drawing (round "balloon" tree crowns, column-shaped pears).
 
+### Finishing pass
+- [x] Paint surface: a per-canvas thickness map built from finished strokes (`surface.ts`), kept with undo entries; animation frames do not add to it.
+- [x] `finishPainting` (`finish.ts`): one light over paint + ground relief, cast shadows and sheen for oil, woven canvas for oil / dry brush, paper tooth for the rest, buckled watercolor paper. App: "Finished look" checkbox (overlay while idle, used by Export); `npm run render -- --finish`.
+- [ ] Ideas from the same review: colour pickup (wet oil drags the colour below into the stroke), colour grading per medium, deckled paper edges, a "photographed painting" option (vignette, uneven light). Light direction per painting would now only need `lightAngle` from the instruction or a menu.
+
 ### Phase 4: ideas (not started)
 
 | Idea | What it looks like | Implementation sketch | Open points |

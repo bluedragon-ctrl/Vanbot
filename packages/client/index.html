@@ -9,7 +9,7 @@
   <body>
     <main class="layout">
       <section class="canvas-wrap">
-        <div class="canvas-stack"><canvas id="canvas"></canvas></div>
+        <div class="canvas-stack"><canvas id="canvas"></canvas><canvas id="finished" class="finish-layer" hidden></canvas></div>
       </section>
       <aside class="panel">
         <div class="panel-head">
@@ -47,6 +47,9 @@
         <label class="style-row">Draw speed
           <select id="speed"></select>
           <button type="button" id="next" title="Draw the next stroke (N)" hidden>Next ▶</button>
+        </label>
+        <label class="style-row finish-row" title="Show the picture as a real painting: light on the paint surface (ridges and shadows of thick paint) and the canvas weave or paper texture. Shown while nothing is being painted; Export saves it too. The painter always sees the plain canvas.">
+          <input type="checkbox" id="finish"> Finished look
         </label>
         <form id="composer" class="composer">
           <textarea id="instruction" placeholder="e.g. paint a sunset over the sea" maxlength="4000"></textarea>

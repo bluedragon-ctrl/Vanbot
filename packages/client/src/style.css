@@ -47,6 +47,12 @@ html, body { margin: 0; height: 100%; }
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
 }
 
+.canvas-stack canvas.finish-layer {
+  pointer-events: none;
+}
+
+.finish-row input { margin: 0 6px 0 0; }
+
 .canvas-stack canvas.grid-layer {
   background: transparent;
   box-shadow: none;

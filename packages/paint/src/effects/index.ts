@@ -1,7 +1,7 @@
 import type { Context2DLike } from "../canvas-types.js";
 import { MEDIUM_PARAMS } from "../media.js";
 import type { SanitizedStroke } from "../schema.js";
-import { commitWet, compositeLayer, paintLayer } from "./layer.js";
+import { commitWet, compositeLayer, paintLayer, type PaintedLayer } from "./layer.js";
 import { revealFrame } from "./reveal.js";
 import { strokeSeed } from "./stamps.js";
 import type { TexturedRenderDeps } from "./types.js";
@@ -57,10 +57,14 @@ import type { TexturedRenderDeps } from "./types.js";
 export { renderBristleTexture, DRY_LEVELS } from "./bristles.js";
 export { effectStamps, strokeSeed } from "./stamps.js";
 export { whiteCover } from "./watercolor.js";
+export type { PaintedLayer } from "./layer.js";
 export type { CanvasBounds, EffectStamp, RevealCache, TexturedRenderDeps, WetMap } from "./types.js";
 
-/** Render a stroke with paint effects. See the module comment. */
-export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke, progress: number, deps: TexturedRenderDeps): void {
+/**
+ * Render a stroke with paint effects. See the module comment. Returns the
+ * painted layer when the whole stroke was painted (progress ≥ 1), else null.
+ */
+export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke, progress: number, deps: TexturedRenderDeps): PaintedLayer | null {
   const P = MEDIUM_PARAMS[stroke.medium];
   const seed = strokeSeed(stroke);
   const W = ctx.canvas.width;
@@ -72,10 +76,11 @@ export function renderTexturedStroke(ctx: Context2DLike, stroke: SanitizedStroke
     // The finished stroke may already be painted (cached by the animation's frames).
     const cached = progress >= 1 ? deps.reveal?.(stroke, W, H, false) : undefined;
     const L = cached?.full !== undefined ? cached.full : paintLayer(W, H, stroke, n, all, P, seed, deps);
-    if (!L) return;
+    if (!L) return null;
     compositeLayer(ctx, stroke, P, L.layer, L);
     if (L.wet && wet) commitWet(wet, L);
-    return;
+    return progress >= 1 ? L : null;
   }
   revealFrame(ctx, stroke, P, all, Math.max(1, Math.ceil(all.length * progress)), seed, deps);
+  return null;
 }

@@ -30,6 +30,8 @@ export interface PaintedLayer {
   pad: number;
   /** Wetness this stroke leaves on the paper (bw×bh), or null. */
   wet: Uint8Array | null;
+  /** The layer's pixels (bw×bh RGBA), for the paint surface. */
+  pixels: Uint8ClampedArray;
 }
 
 export function compositeLayer(ctx: Context2DLike, stroke: SanitizedStroke, P: MediumParams, layer: CanvasLike, b: { bx: number; by: number; bw: number; bh: number }) {
@@ -296,5 +298,5 @@ export function paintLayer(
     }
   }
   lctx.putImageData(out, 0, 0); // replaces the mask pixels
-  return { layer, bx, by, bw, bh, pad, wet: wetOut };
+  return { layer, bx, by, bw, bh, pad, wet: wetOut, pixels: d };
 }
