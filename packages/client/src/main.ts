@@ -17,6 +17,7 @@ import {
   STYLES,
   type PaintEvent,
   type PaintRequest,
+  type RunLogEvent,
   type PublicConfig,
   type Master,
   type SanitizedStroke,
@@ -101,6 +102,8 @@ interface PictureSettings {
 const undoStack: { image: ImageData; history: InstructionRecord[]; background: string; settings: PictureSettings }[] = [];
 let busy = false;
 let abort: AbortController | null = null;
+/** Run log: the picture on the canvas (a new one with every cleared canvas). */
+let pictureId = newLogId();
 const renderer = createBrushRenderer(browserCanvasFactory);
 
 // ---- UI helpers ----
@@ -275,6 +278,7 @@ function pushUndo() {
 }
 
 function clearCanvas() {
+  pictureId = newLogId();
   renderer.dry();
   background = paperColor();
   fillBackground(ctx, background);
@@ -459,6 +463,21 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   return res;
 }
 
+/** A sortable id for the run log: 20261209-143012-a1b2c3. */
+function newLogId(): string {
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  return `${stamp}-${Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, "0")}`;
+}
+
+/** Tell the server's run log what became of runs (only when RUN_LOG is on; failures are ignored). */
+function reportRuns(event: RunLogEvent) {
+  if (!config.runLog || event.runIds.length === 0) return;
+  void request("/api/runlog", { method: "POST", body: JSON.stringify(event) }).catch(() => {});
+}
+
+/** Run ids of the instructions in a history. */
+const runIdsOf = (records: InstructionRecord[]) => records.flatMap((r) => (r.runId ? [r.runId] : []));
+
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await (await request(path, init)).json()) as T;
 }
@@ -536,7 +555,8 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
   // A master brings its own medium and paper.
   const medium = master ? "" : mediumSelect.value;
   const paper = master ? "" : paperSelect.value;
-  const record: InstructionRecord = { instruction, style, medium, paper, steps: [] };
+  const runId = newLogId();
+  const record: InstructionRecord = { instruction, style, medium, paper, steps: [], runId };
   history.push(record);
   renderMessages();
 
@@ -570,6 +590,8 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
         style,
         medium: medium || undefined,
         paper: paper || undefined,
+        runId,
+        pictureId,
       };
 
       // Strokes are drawn while Claude is still writing the next ones.
@@ -619,6 +641,12 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
   }
   // Nothing was painted: drop the instruction again.
   if (total === 0 && (error || stopped)) history.pop();
+  reportRuns({
+    runIds: [runId],
+    action: "end",
+    image: config.runLog ? canvasToBase64Png(canvas, false) : undefined,
+    result: { strokes: total, steps: record.steps.length, stopped, error, usageIn, usageOut },
+  });
   return { total, usageIn, usageOut, steps: record.steps.length, error, stopped };
 }
 
@@ -717,6 +745,9 @@ buttons.undo.addEventListener("click", () => {
   if (busy) return;
   const entry = undoStack.pop();
   if (!entry) return;
+  // The runs Undo takes back: in the history now, not in the one restored.
+  const kept = new Set(runIdsOf(entry.history));
+  reportRuns({ runIds: runIdsOf(history).filter((id) => !kept.has(id)), action: "undo" });
   restoreUndo(entry);
   renderMessages();
   updateButtons();
@@ -772,10 +803,12 @@ buttons.repaint.addEventListener("click", async () => {
 });
 
 buttons.export.addEventListener("click", () => {
+  reportRuns({ runIds: runIdsOf(history), action: "export" });
   canvas.toBlob((b) => b && downloadBlob(b, `vanbot-${Date.now()}.png`), "image/png");
 });
 
 buttons.save.addEventListener("click", () => {
+  reportRuns({ runIds: runIdsOf(history), action: "save" });
   const log: StrokeLogFile = {
     app: "vanbot",
     version: 1,

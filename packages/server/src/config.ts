@@ -69,6 +69,10 @@ const EnvSchema = z.object({
   MCP_LIVE_PORT: int(8790, 0, 65535),
   /** MCP server: folder for saved paintings, relative to the repo root unless absolute. */
   MCP_OUTPUT_DIR: z.string().trim().default("paintings").transform((v) => resolve(REPO_ROOT, v || "paintings")),
+  /** Write every run (prompts, plans, strokes, tokens, canvases) to RUN_LOG_DIR for later analysis. */
+  RUN_LOG: bool.default(false),
+  /** Folder of the run log, relative to the repo root unless absolute. */
+  RUN_LOG_DIR: z.string().trim().default("logs/runs").transform((v) => resolve(REPO_ROOT, v || "logs/runs")),
 });
 
 export type ServerConfig = z.output<typeof EnvSchema>;
@@ -97,6 +101,7 @@ export function publicConfig(c: ServerConfig = config): PublicConfig {
     passwordRequired: c.APP_PASSWORD !== "",
     defaultStyle: c.DEFAULT_STYLE,
     paperTexture: c.PAPER_TEXTURE,
+    runLog: c.RUN_LOG,
   };
 }
 

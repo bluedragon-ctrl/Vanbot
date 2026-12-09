@@ -16,7 +16,12 @@ export interface PublicConfig {
   defaultStyle: string;
   /** Server-wide paper (PAPER_TEXTURE), if set; otherwise each style's default paper. */
   paperTexture?: string;
+  /** RUN_LOG is on: the client reports how each run ended (POST /api/runlog). */
+  runLog?: boolean;
 }
+
+/** Id of one instruction's run in the run log (also its file name). */
+export const RunIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 
 /**
  * One earlier step of the current instruction, as the client keeps it: the
@@ -57,6 +62,10 @@ export const PaintRequestSchema = z.object({
   medium: z.string().max(32).optional(),
   /** Paper chosen by the person (see PAPERS); replaces PAPER_TEXTURE and the style's default. Empty or unknown = default. */
   paper: z.string().max(32).optional(),
+  /** Run log: the id of this instruction's run (the same for all its steps). */
+  runId: RunIdSchema.optional(),
+  /** Run log: the id of the picture the run paints on. */
+  pictureId: RunIdSchema.optional(),
 });
 export type PaintRequest = z.input<typeof PaintRequestSchema>;
 
@@ -88,3 +97,27 @@ export type PaintStreamItem = Extract<PaintEvent, { type: "stroke" | "plan" }>;
 export interface ApiError {
   error: string;
 }
+
+/**
+ * `POST /api/runlog`: what became of runs, for the run log. `end` comes once
+ * per run with the finished canvas; the others are the person's reactions
+ * (Undo took the runs back; Save or Export kept the picture they made).
+ */
+export const RunLogEventSchema = z.object({
+  runIds: z.array(RunIdSchema).min(1).max(200),
+  action: z.enum(["end", "undo", "save", "export"]),
+  /** `end`: base64 PNG of the canvas after the run, without the grid. */
+  image: z.string().min(1).optional(),
+  /** `end`: how the run went, as the client saw it. */
+  result: z
+    .object({
+      strokes: z.number().int().min(0),
+      steps: z.number().int().min(0),
+      stopped: z.boolean(),
+      error: z.string().max(2000).nullable(),
+      usageIn: z.number().int().min(0),
+      usageOut: z.number().int().min(0),
+    })
+    .optional(),
+});
+export type RunLogEvent = z.infer<typeof RunLogEventSchema>;

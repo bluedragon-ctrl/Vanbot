@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { relative } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { PaintRequestSchema, type ApiError, type PaintEvent, type PaintStreamItem } from "@vanbot/shared";
+import { PaintRequestSchema, RunLogEventSchema, type ApiError, type PaintEvent, type PaintStreamItem } from "@vanbot/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { stream } from "hono/streaming";
@@ -69,6 +69,8 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
           style: req.style,
           medium: req.medium,
           paper: req.paper,
+          runId: req.runId,
+          pictureId: req.pictureId,
         },
         abort.signal,
       );
@@ -105,6 +107,25 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
           await send({ type: "error", error: e.message, status: e.status });
         }
       });
+    },
+  );
+
+  // Run log: how runs ended and what the person did with them (see RunLogEventSchema).
+  app.post(
+    "/api/runlog",
+    bodyLimit({ maxSize: 16 * 1024 * 1024, onError: (ctx) => ctx.json<ApiError>({ error: "Request too large" }, 413) }),
+    async (ctx) => {
+      const log = painter.runLog;
+      if (!log.enabled) return ctx.body(null, 204);
+      const parsed = RunLogEventSchema.safeParse(await ctx.req.json().catch(() => null));
+      if (!parsed.success) return ctx.json<ApiError>({ error: "Invalid run log event" }, 400);
+      const { runIds, action, image, result } = parsed.data;
+      // Only runs this server logged: no new files from the client.
+      for (const runId of runIds.filter((id) => log.has(id))) {
+        const final = action === "end" && image && runIds.length === 1 ? log.png(`${runId}/final.png`, image) : undefined;
+        log.append(runId, { type: "event", action, ...(result ? { result } : {}), ...(final ? { image: final } : {}) });
+      }
+      return ctx.body(null, 204);
     },
   );
 

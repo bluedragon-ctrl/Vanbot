@@ -58,6 +58,7 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `npm run render -- [--style id] [--medium m] <out> a.json [b.json ...]` | Renders stroke files headlessly in Node with the brush engine; writes `<out>.png` and `<out>-grid.png`. Options set effect defaults like the server does (see Paint media). |
 | `npm run mcp` / `npm run mcp-config` | Runs the built MCP server on stdio (normally the Claude app starts it) / prints how to add it to the Claude app (see Painting from the Claude app). |
 | `npm run dump-prompts -- <dir> [maxSteps]` | Writes the full system prompt for each style to `<dir>/system-<style>.md`. |
+| `npm run analyze-runs -- [dir] [--by=artist\|model\|prompt\|day] [--csv=out.csv] [--since=YYYY-MM-DD]` | Summarizes the run log (see Run log): one row per run, then totals per group. |
 
 ## Settings (`.env`)
 
@@ -82,6 +83,19 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `PORT` | `8787` | Server port. |
 | `MCP_LIVE_PORT` | `8790` | Port of the MCP server's live view (see Painting from the Claude app). `0` = no live view. |
 | `MCP_OUTPUT_DIR` | `paintings` | Where the MCP tool `save_picture` writes PNG and JSON; relative to the repo root unless absolute. |
+| `RUN_LOG` | `false` | Log every run for later analysis (see Run log). |
+| `RUN_LOG_DIR` | `logs/runs` | Folder of the run log; relative to the repo root unless absolute. |
+
+### Run log
+
+With `RUN_LOG=true`, the server keeps everything needed to judge a run afterwards (the folder is git-ignored):
+
+- `<runId>.jsonl`, one per instruction in the web app. It starts with a `run` header: the instruction, the earlier instructions, artist or master, medium, paper, model, thinking, the limits, and references to the system prompt and tool schema. Each `step` line follows with the step's own prompt text, the plan, Claude's full reply (thinking included), the sanitized strokes, dropped, truncated and warnings, stop reason, tokens (input, cache read and write, output), duration and any error. Then `event` lines: `end`, with the client's result and the finished canvas, plus `undo`, `save` and `export` when the person took the run back or kept the picture.
+- `<runId>/step-<n>.png`: the canvas Claude saw at each step, grid included. `<runId>/final.png` is the result.
+- `prompts/<sha>.txt`: system prompts, tool schemas and MCP guides, each stored once. A changed prompt gets a new hash, so `analyze-runs --by=prompt` compares prompt versions.
+- `mcp-<stamp>.jsonl`, one per MCP server process. It has every tool call with its arguments, the text Claude got back, and the images it was shown, saved as `mcp-<stamp>/call-<n>.png`.
+
+Undo, Save and Export are only proxies for "bad" and "good", but they come for free. The run log holds instructions and pictures, so treat it like the paintings themselves.
 
 The client reads canvas size, background, limits and animation speed from `GET /api/config`, so `.env` is the single source of truth.
 
