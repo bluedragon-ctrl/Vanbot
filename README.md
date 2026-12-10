@@ -26,6 +26,8 @@ done = false? → next step with the new canvas and the reply (MIN_ to MAX_STEPS
 
 ## Setup
 
+New to VanBot? Follow the step-by-step [setup guide](docs/SETUP.md): API key, local app, Claude app (MCP) and network access.
+
 Requires Node 20+.
 
 ```bash
