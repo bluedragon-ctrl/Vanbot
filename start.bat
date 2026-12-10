@@ -43,6 +43,13 @@ if errorlevel 1 (
   )
 )
 
+rem Build on every start, so the VanBot MCP server (it runs from
+rem packages\server\dist) exists and matches the code. The app itself runs from
+rem source, so a failed build does not stop it.
+echo Building...
+call npm run build
+if errorlevel 1 echo Note: the build failed, see the messages above. The app still starts, but the VanBot MCP server may be missing or out of date.
+
 if not exist ".env" (
   copy ".env.example" ".env" >nul
   echo Created .env from .env.example.
