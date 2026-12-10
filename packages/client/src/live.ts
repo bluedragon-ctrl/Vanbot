@@ -5,6 +5,7 @@
  */
 import { createBrushRenderer, fillBackground, pathLength, type SanitizedStroke } from "@vanbot/shared";
 import { browserCanvasFactory, downloadBlob, get2d } from "./canvas.js";
+import { initNotesView, renderTimeline, techToggle } from "./notes-view.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration } from "./speed.js";
 
 interface PaintCall {
@@ -197,6 +198,9 @@ function showInfo() {
   settingsEl.textContent = `${info.styleName} · ${info.medium}${info.paper && info.medium !== "digital" ? ` · ${info.paper} paper` : ""}`;
 }
 
+/** Open/closed state of the steps in each instruction's notes (by instruction index), across re-renders. */
+const notesOpen = new Map<number, Map<string, boolean>>();
+
 /** The painter's notes: each instruction with the plan of every step, newest last. */
 function showNotes() {
   messagesEl.replaceChildren();
@@ -222,17 +226,19 @@ function showNotes() {
       notes.className = "notes";
       notes.open = idx === Math.max(...groups.keys());
       const summary = document.createElement("summary");
-      summary.textContent = "Painter's notes";
+      const title = document.createElement("span");
+      title.textContent = "Painter's notes";
+      summary.append(title, techToggle());
       notes.append(summary);
-      group.forEach((k, i) => {
-        if (!k.plan) return;
-        const p = document.createElement("p");
-        const step = document.createElement("span");
-        step.className = "step";
-        step.textContent = `Step ${i + 1}`;
-        p.append(step, k.plan);
-        notes.append(p);
-      });
+      let open = notesOpen.get(idx);
+      if (!open) notesOpen.set(idx, (open = new Map()));
+      const latest = idx === Math.max(...groups.keys());
+      const entries = group.flatMap((k, i) =>
+        k.plan
+          ? [{ key: `s${i + 1}`, label: `Step ${i + 1}`, text: k.plan, fallback: "plan" as const, state: "done" as const, open: latest && i === group.length - 1 }]
+          : [],
+      );
+      notes.append(renderTimeline(entries, open));
       messagesEl.append(notes);
     }
   }
@@ -259,6 +265,7 @@ function showNotes() {
 function handle(e: StudioEvent) {
   info = e.info;
   if (e.type === "reset") {
+    notesOpen.clear();
     calls = [...e.calls];
     redraw(calls);
   } else if (e.type === "call") {
@@ -292,5 +299,6 @@ $<HTMLButtonElement>("download").addEventListener("click", () => {
   canvas.toBlob((blob) => blob && downloadBlob(blob, `vanbot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`), "image/png");
 });
 
+initNotesView();
 showPhase();
 connect();
