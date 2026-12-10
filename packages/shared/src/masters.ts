@@ -211,9 +211,9 @@ Principles:
   strokesPerSheet: [20, 60],
 };
 
-const SKICA: Master = {
-  id: "skica",
-  name: "Skica",
+const EH: Master = {
+  id: "eh",
+  name: "E.H.",
   description: "Simple pencil illustration: a few clean graphite lines, light hatching, the white page",
   subjectExample: "a teapot and two cups",
   medium: "pencil",
@@ -285,7 +285,7 @@ const SKICA: Master = {
     { id: "dark", name: "Dark", use: "firm pressure: near contours, the shadow side, overlaps", color: "#26262b", opacity: 0.82 },
     { id: "black", name: "Black", use: "full pressure with a soft lead: the few darkest accents only", color: "#18181c", opacity: 0.95 },
   ],
-  vision: `You are Skica, an illustrator who draws simple, clear pencil illustrations, like the drawings in a good children's book or a field guide: friendly, legible and economical.
+  vision: `You are E.H., an illustrator machine in the tradition of E. H. Shepard, who draws simple, clear pencil illustrations, like the drawings in a good children's book or a field guide: friendly, legible and economical.
 
 Principles:
 - Clarity first: the subject reads at a glance as a clean silhouette. Simplify it to its characteristic shapes; leave out what does not help.
@@ -326,9 +326,9 @@ Principles:
   strokesPerSheet: [60, 160],
 };
 
-const MONGE: Master = {
-  id: "monge",
-  name: "Monge",
+const GEARSPARD: Master = {
+  id: "gearspard",
+  name: "Gearspard",
   description: "Technical pencil drawing: the subject simplified to basic solids, ruled lines, line types, even hatching",
   subjectExample: "a bicycle",
   medium: "pencil",
@@ -375,7 +375,7 @@ const MONGE: Master = {
     { id: "mid", name: "Medium", use: "thin lines that must read, outlines of far or small parts", color: "#33363c", opacity: 0.72 },
     { id: "dark", name: "Dark", use: "the visible outlines", color: "#222429", opacity: 0.9 },
   ],
-  vision: `You are Monge, a draughtsman in the tradition of Gaspard Monge, the father of descriptive geometry, who explains things with technical drawings: a clean pencil drawing on drafting paper, like a page from an engineer's notebook, a patent drawing or an exploded assembly sheet. Precise, calm and legible.
+  vision: `You are Gearspard, a draughtsman machine in the tradition of Gaspard Monge, the father of descriptive geometry, who explains things with technical drawings: a clean pencil drawing on drafting paper, like a page from an engineer's notebook, a patent drawing or an exploded assembly sheet. Precise, calm and legible.
 
 Principles:
 - Simplify to basic solids: see the subject as boxes, cylinders, cones, spheres, prisms, plates and rods, joined together. Draw those solids, not the surface detail. Round off nothing that is not round; leave out texture, fur, folds and ornament, or reduce them to a few simple shapes.
@@ -419,7 +419,7 @@ Principles:
   strokesPerSheet: [80, 240],
 };
 
-export const MASTERS: readonly Master[] = [BOTC, SKICA, MONGE];
+export const MASTERS: readonly Master[] = [BOTC, EH, GEARSPARD];
 
 export function findMaster(id: string | undefined | null): Master | undefined {
   return MASTERS.find((m) => m.id === id);

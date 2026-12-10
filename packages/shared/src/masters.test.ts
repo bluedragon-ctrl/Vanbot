@@ -98,11 +98,11 @@ describe("expandMasterStroke (Bot'c)", () => {
   });
 });
 
-describe("expandMasterStroke (Skica)", () => {
-  const skica = findMaster("skica")!;
+describe("expandMasterStroke (E.H.)", () => {
+  const eh = findMaster("eh")!;
   const run = (raw: unknown) => {
     const notes: string[] = [];
-    return { strokes: expandMasterStroke(skica, raw, (m) => notes.push(m)), notes };
+    return { strokes: expandMasterStroke(eh, raw, (m) => notes.push(m)), notes };
   };
 
   it("draws in pencil with graphite tones", () => {
@@ -113,7 +113,7 @@ describe("expandMasterStroke (Skica)", () => {
 
   it("keeps each pencil to its own pressures", () => {
     const { strokes, notes } = run({ brush: "hard", tone: "black", width: 2, start: [0, 0] });
-    expect(strokes[0].color).toBe(skica.tones.find((t) => t.id === "faint")!.color);
+    expect(strokes[0].color).toBe(eh.tones.find((t) => t.id === "faint")!.color);
     expect(notes[0]).toMatch(/only takes faint, light/);
   });
 
@@ -126,11 +126,11 @@ describe("expandMasterStroke (Skica)", () => {
   });
 });
 
-describe("expandMasterStroke (Monge)", () => {
-  const monge = findMaster("monge")!;
+describe("expandMasterStroke (Gearspard)", () => {
+  const gearspard = findMaster("gearspard")!;
   const run = (raw: unknown) => {
     const notes: string[] = [];
-    return { strokes: expandMasterStroke(monge, raw, (m) => notes.push(m)), notes };
+    return { strokes: expandMasterStroke(gearspard, raw, (m) => notes.push(m)), notes };
   };
 
   it("rules hard, even pencil lines", () => {
