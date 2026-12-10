@@ -162,7 +162,7 @@ VanBot also runs as an MCP server, so the Claude desktop app (or Claude Code) ca
 Setup:
 
 1. `npm run build` (again after every code change).
-2. `npm run mcp-config` prints the entry for the Claude desktop app with this checkout's paths. In the app open **Settings → Developer → Edit Config**, add it under `mcpServers`, then quit and restart the app. The same output has the `claude mcp add` command for Claude Code.
+2. `npm run mcp-config` prints the entry for the Claude desktop app with this checkout's paths. In the app open **Settings → Developer → Edit Config**, add it under `mcpServers`, then quit and restart the app. The same output has the `claude mcp add` command for Claude Code. Claude Code sessions opened in this repo don't need it: [.mcp.json](.mcp.json) registers the server, and you only approve it when asked.
 3. In a new chat, ask for a painting, e.g. "Use VanBot: paint a sunset over the sea in watercolor". Open http://localhost:8790 to watch it live (or run `start.bat live`, which finds the port the live view actually got).
 
 Tools:
