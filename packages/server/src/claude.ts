@@ -19,7 +19,7 @@ import {
 } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
-import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterStrokesPerStep, masterVoice } from "./master-prompt.js";
+import { buildMasterDraftText, buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterStrokesPerStep, masterVoice } from "./master-prompt.js";
 import {
   buildAfterDraftText,
   buildDraftText,
@@ -222,13 +222,12 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
   const hasDraft = turns[0]?.draft === true;
   if (turns.some((t, i) => t.draft && i > 0)) throw new PaintError("Invalid request: only the first transcript turn may be the draft", 400);
   if (args.draft || hasDraft) {
-    if (master) throw new PaintError("Invalid request: masters paint no draft", 400);
     if (!c.DRAFT_STEP) throw new PaintError("Invalid request: the draft step is off (DRAFT_STEP)", 400);
     if (args.draft && (turns.length > 0 || args.step !== 1)) throw new PaintError("Invalid request: the draft comes before step 1, with an empty transcript", 400);
     if (hasDraft && !turns[0].draftImage) throw new PaintError("Invalid request: the draft turn has no draftImage", 400);
   }
   const stepTurns = turns.filter((t) => !t.draft);
-  const step = Math.min(args.step, master ? masterSteps(master) : c.MAX_STEPS_PER_INSTRUCTION);
+  const step = Math.min(args.step, master ? masterSteps(master, c.MAX_STEPS_PER_INSTRUCTION) : c.MAX_STEPS_PER_INSTRUCTION);
   const firstStep = step - stepTurns.length;
   if (firstStep < 1) throw new PaintError("Invalid request: the transcript is longer than the steps so far", 400);
   if (hasDraft && firstStep !== 1) throw new PaintError("Invalid request: the draft turn must be followed by step 1", 400);
@@ -236,7 +235,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
   let total = Math.max(0, args.totalStrokesSoFar - stepTurns.reduce((a, t) => a + t.strokes, 0));
   const text = (k: number, afterOwnCall: boolean, cutOff?: boolean, warnings?: string[], afterDraft?: boolean) =>
     master
-      ? buildMasterStepText(master, { subject: args.instruction, step: k, totalStrokesSoFar: total, planField: c.PLAN_FIELD, voice: c.MASTER_VOICE, afterOwnCall, cutOff, warnings })
+      ? buildMasterStepText(master, { subject: args.instruction, step: k, maxSteps: c.MAX_STEPS_PER_INSTRUCTION, totalStrokesSoFar: total, planField: c.PLAN_FIELD, voice: c.MASTER_VOICE, afterOwnCall, cutOff, warnings, afterDraft })
       : buildInstructionText({
       instruction: args.instruction,
       step: k,
@@ -262,7 +261,9 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
           type: "text",
           text:
             args.draft || hasDraft
-              ? buildDraftText({ instruction: args.instruction, maxStrokes: c.DRAFT_MAX_STROKES, planField: c.PLAN_FIELD })
+              ? master
+                ? buildMasterDraftText(master, { subject: args.instruction, maxStrokes: c.DRAFT_MAX_STROKES, planField: c.PLAN_FIELD })
+                : buildDraftText({ instruction: args.instruction, maxStrokes: c.DRAFT_MAX_STROKES, planField: c.PLAN_FIELD })
               : text(firstStep, false),
         },
       ],
@@ -276,7 +277,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
     let content: Anthropic.ToolResultBlockParam["content"];
     if (turn.draft) {
       // The draft painted nothing on the real canvas: show the scratch canvas, then ask for step 1.
-      const after = `${buildAfterDraftText({ cutOff: turn.cutOff, warnings: turn.warnings })}\n\n${text(k, false, undefined, undefined, true)}`;
+      const after = `${buildAfterDraftText({ cutOff: turn.cutOff, warnings: turn.warnings, surface: master ? "sheet" : undefined })}\n\n${text(k, false, undefined, undefined, true)}`;
       content = [pngBlock(turn.draftImage!), { type: "text", text: after }];
     } else {
       total += turn.strokes;
@@ -371,7 +372,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
 
   async function* paintStep(args: PaintArgs, signal?: AbortSignal, rec: StepRecord = { strokes: [] }): AsyncGenerator<PaintStreamItem, PaintResult, void> {
     const master = findMaster(args.style);
-    const maxSteps = master ? masterSteps(master) : c.MAX_STEPS_PER_INSTRUCTION;
+    const maxSteps = master ? masterSteps(master, c.MAX_STEPS_PER_INSTRUCTION) : c.MAX_STEPS_PER_INSTRUCTION;
     const minStepCount = master ? Math.min(master.minSteps, maxSteps) : minSteps(c);
     const stepStrokes = master ? masterStrokesPerStep(c, master) : c.MAX_STROKES_PER_STEP;
     const isDraft = args.draft === true;

@@ -9,7 +9,8 @@ import type { BrushShape, Medium, Paper, Point, Stroke } from "@vanbot/paint";
  * - a few named brushes and tones: Claude picks a brush and a tone by name,
  *   and the server expands them into full strokes (shape, colour, opacity,
  *   hardness, texture, medium), so the style cannot drift in code;
- * - its own steps (phases) and review, and its own stroke budget;
+ * - its own phases and review, and its own stroke budget: one step per phase,
+ *   then optional finishing steps up to MAX_STEPS_PER_INSTRUCTION;
  * - its medium, paper and paper colour.
  *
  * The person only names a subject; a Master paints one subject per sheet.
@@ -73,7 +74,7 @@ export interface Master {
   vision: string;
   /** How to use the brushes and tones: technique. */
   technique: string;
-  /** One entry per step; the number of steps is the number of phases. */
+  /** One entry per step; after the last phase, optional finishing steps up to MAX_STEPS_PER_INSTRUCTION. */
   phases: { name: string; text: string }[];
   /** Steps before `done: true` counts. */
   minSteps: number;
@@ -1050,8 +1051,12 @@ export function findMaster(id: string | undefined | null): Master | undefined {
   return MASTERS.find((m) => m.id === id);
 }
 
-/** Steps a master's sheet gets. */
-export const masterSteps = (m: Master) => m.phases.length;
+/**
+ * Most steps a master's sheet gets: one per phase, or `maxSteps`
+ * (MAX_STEPS_PER_INSTRUCTION) if that is more. Steps after the last phase are
+ * optional finishing steps.
+ */
+export const masterSteps = (m: Master, maxSteps: number) => Math.max(m.phases.length, maxSteps);
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const isPoint = (p: unknown): p is Point => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && Number.isFinite(v));

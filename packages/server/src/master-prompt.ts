@@ -89,7 +89,9 @@ export function buildMasterSystemPrompt(c: ServerConfig, m: Master, opts: { tool
   const voice = masterVoice(opts.voice ?? "off", m, c.PLAN_FIELD);
   const W = c.CANVAS_WIDTH;
   const H = c.CANVAS_HEIGHT;
-  const steps = masterSteps(m);
+  const phases = m.phases.length;
+  const steps = masterSteps(m, c.MAX_STEPS_PER_INSTRUCTION);
+  const extra = steps - phases;
   const perStep = masterStrokesPerStep(c, m);
   const sections: string[] = [];
 
@@ -153,13 +155,23 @@ ${m.technique.trim()}`);
 
   sections.push(`# Steps
 
-A sheet takes ${steps} steps, one \`paint\` call each, at most ${perStep} strokes per call, usually ${m.strokesPerSheet[0]}–${m.strokesPerSheet[1]} strokes for the whole sheet. After each call you see the sheet as it is now.
+A sheet takes ${phases} steps, one per phase${
+    extra > 0 ? `, and up to ${extra} more finishing step${extra === 1 ? "" : "s"} after them if the sheet still needs it` : ""
+  }: one \`paint\` call each, at most ${perStep} strokes per call, usually ${m.strokesPerSheet[0]}–${m.strokesPerSheet[1]} strokes for the whole sheet. After each call you see the sheet as it is now.
 
 ${m.phases.map((p, i) => `${i + 1}. ${p.name}.`).join("\n")}
 
 - A stroke is final. ${m.finality} Before each step, look at the sheet and decide what it still needs; ${m.correction ?? DEFAULT_CORRECTION}.
 - Each step's text names its phase and what to review.${c.PLAN_FIELD ? "\n- Fill the `plan` field first, briefly: in step 1 the whole sheet (where the subject sits and moves, what stays empty, the tones) and what this step paints, with rough coordinates; later the review, then what this step adds.\n- " + REVIEW_RULES : ""}
-- Set \`done: true\` in the last step. Done counts from step ${Math.min(m.minSteps, steps)} on.`);
+- ${
+    extra > 0
+      ? `Set \`done: true\` when the sheet is finished, usually at the end of the last phase. Take a finishing step only for what the sheet truly still needs: it is not a phase of its own, and restraint still rules.`
+      : "Set `done: true` in the last step."
+  } Done counts from step ${Math.min(m.minSteps, steps)} on.${
+    c.DRAFT_STEP
+      ? `\n- Before step 1 you first paint a quick study (up to ${c.DRAFT_MAX_STROKES} strokes) on a scratch copy of the empty sheet. You see the result, then it is thrown away and the real sheet is still empty. The study is not a step: use it to learn how your brushes and tones really look on this paper before the strokes that stay.`
+      : ""
+  }`);
 
   const voiceSection = buildVoiceSection(m, voice, c.PLAN_FIELD);
   if (voiceSection) sections.push(voiceSection);
@@ -193,44 +205,66 @@ For example:
 ${v.example}`;
 }
 
+/** The phase text of a finishing step (after the last phase). */
+const finishingText = (m: Master) =>
+  `Finishing step: all ${m.phases.length} phases are done. Look at the whole sheet once more and add only what it still needs to be finished, in the manner of the last phase (${m.phases[m.phases.length - 1].name.toLowerCase()}). If it needs nothing, paint no strokes and set done: true.`;
+
 /**
  * The text after the sheet's image for one step of a master: the subject and
  * the phase in step 1; the review and the phase after the master's own call.
+ * Steps after the last phase are finishing steps. Depends only on its
+ * arguments, so later requests rebuild it byte for byte.
  */
 export function buildMasterStepText(
   m: Master,
   args: {
     subject: string;
     step: number;
+    /** MAX_STEPS_PER_INSTRUCTION: the sheet gets at least one step per phase, at most this many if more. */
+    maxSteps: number;
     totalStrokesSoFar: number;
     planField?: boolean;
     voice?: VoiceLevel;
     afterOwnCall?: boolean;
     cutOff?: boolean;
     warnings?: string[];
+    /** Step 1 right after the study (DRAFT_STEP): the text follows the study's tool result. */
+    afterDraft?: boolean;
   },
 ): string {
-  const steps = masterSteps(m);
+  const phases = m.phases.length;
+  const steps = masterSteps(m, args.maxSteps);
   const step = Math.min(Math.max(1, args.step), steps);
-  const phase = m.phases[step - 1];
+  const phaseText = step <= phases ? m.phases[step - 1].text : finishingText(m);
+  const of = steps > phases ? `of at most ${steps}` : `of ${steps}`;
   const voice = masterVoice(args.voice ?? "off", m, !!args.planField);
   const lines: string[] = [];
   if (step === 1) {
-    lines.push(`Subject: ${args.subject}`, "", `Step 1 of ${steps}. The image above is the empty sheet.`, phase.text);
+    if (args.afterDraft) {
+      lines.push(
+        `Now paint for real. Step 1 ${of}, on the real sheet: the study did not touch it, it is still the empty sheet in the first image of this conversation.`,
+        args.planField
+          ? 'Start the `plan` field with what the study taught you ("Study: ..."): which marks to keep, and what to do differently (brushes, tones, widths, tapers, placement). Then plan the sheet and this step. Do not copy the study\'s flaws.'
+          : "Use what the study taught you: keep the marks that worked and do differently what did not. Do not copy the study's flaws.",
+        phaseText,
+      );
+    } else {
+      lines.push(`Subject: ${args.subject}`, "", `Step 1 ${of}. The image above is the empty sheet.`, phaseText);
+    }
   } else {
     const strokes = `${args.totalStrokesSoFar} stroke${args.totalStrokesSoFar === 1 ? "" : "s"}`;
     lines.push(
       args.afterOwnCall
-        ? `Your strokes are on the sheet. The image above is the sheet now, after ${strokes}. Step ${step} of ${steps}.`
-        : `Subject: ${args.subject}\n\nStep ${step} of ${steps}. The image above is the sheet after your earlier ${strokes}.`,
+        ? `Your strokes are on the sheet. The image above is the sheet now, after ${strokes}. Step ${step} ${of}.`
+        : `Subject: ${args.subject}\n\nStep ${step} ${of}. The image above is the sheet after your earlier ${strokes}.`,
     );
     if (args.cutOff) lines.push("Your call above was cut off at the output token limit: its last strokes are missing. Write fewer strokes per call.");
     const notes = formatStrokeWarnings(args.warnings);
     if (notes) lines.push(notes);
     const questions = [...m.review];
     if (args.planField) questions.push("Does the sheet still follow your plan from step 1? Where it has drifted, build on the sheet as it is and adjust the plan.");
-    if (step >= steps) questions.push("What one thing is still missing, and is anything already too much?");
-    lines.push(phase.text, "", "Look at the sheet as a master would before you lift the brush:", ...questions.map((r) => `- ${r}`), "Answer only the questions where something is wrong.");
+    if (step >= phases) questions.push("What one thing is still missing, and is anything already too much?");
+    lines.push(phaseText, "", "Look at the sheet as a master would before you lift the brush:", ...questions.map((r) => `- ${r}`), "Answer only the questions where something is wrong.");
     lines.push(
       args.planField
         ? `Write it in the \`plan\` field: "Review: ..." then "Now: ..." (what this step adds)${
@@ -243,5 +277,28 @@ export function buildMasterStepText(
   if (voice === "remark") lines.push("After the strokes, your `remark` for the person.");
   if (step >= steps) lines.push("This is the last step: finish the sheet and set done: true.");
   else if (step < m.minSteps) lines.push("Set done: false: the next step continues the sheet.");
+  else if (step >= phases) {
+    const left = steps - step;
+    lines.push(
+      `If the sheet is finished, set done: true. If it truly still needs something, set done: false: you have up to ${left} more finishing step${left === 1 ? "" : "s"}.`,
+    );
+  }
   return lines.join("\n");
+}
+
+/**
+ * The text of a master's study call (DRAFT_STEP), after the empty sheet in
+ * the first user message. Depends only on its arguments.
+ */
+export function buildMasterDraftText(m: Master, args: { subject: string; maxStrokes: number; planField?: boolean }): string {
+  return [
+    `Subject: ${args.subject}`,
+    "",
+    "Before you paint, make a quick study. This call paints on a scratch copy of the empty sheet above, not on the real sheet: you will see the result, and then it is thrown away. It is the one time a mark does not stay.",
+    `Use it to find out how your brushes and tones really look on this paper: lay in the whole composition at its final size and place, with the main forms and the kinds of marks you plan to use (brushes, tones, widths, tapers${m.wetNote || m.dryNote ? ", wet and dry" : ""}). Up to ${args.maxStrokes} strokes; do not polish it, and leave out the last touches.`,
+    args.planField
+      ? "In the `plan` field, write the composition and what you want to try out."
+      : "Decide the composition and what you want to try out before you list the strokes.",
+    "`done` is ignored for the study.",
+  ].join("\n");
 }

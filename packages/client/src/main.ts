@@ -671,7 +671,7 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
   history.push(record);
   renderMessages();
 
-  const maxSteps = master ? masterSteps(master) : config.maxStepsPerInstruction;
+  const maxSteps = master ? masterSteps(master, config.maxStepsPerInstruction) : config.maxStepsPerInstruction;
   let total = 0;
   /** Strokes so far as Claude wrote them (a master's seal counts once), for the server's prompts. */
   let written = 0;
@@ -685,7 +685,7 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
   let transcriptBytes = 0;
 
   try {
-    if (config.draftStep && !master) {
+    if (config.draftStep) {
       const draft = await paintDraft(record, { instruction, previousInstructions, style, medium, paper, runId }, signal, label);
       usageIn += draft.usageIn;
       usageOut += draft.usageOut;

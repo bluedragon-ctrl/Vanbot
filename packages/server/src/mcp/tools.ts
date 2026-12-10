@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
-import { findMaster, findStyle, MASTERS, masterSteps, MEDIA, PAPERS, STYLES, type Master } from "@vanbot/shared";
+import { findMaster, findStyle, MASTERS, MEDIA, PAPERS, STYLES, type Master } from "@vanbot/shared";
 import type { ServerConfig } from "../config.js";
 import { buildMasterStepText, buildMasterSystemPrompt, masterStrokeSchema } from "../master-prompt.js";
 import { buildPaintTool } from "../paint-tool.js";
@@ -243,7 +243,7 @@ export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: s
         return {
           content: [
             image(studio.png(c.GRID_OVERLAY)),
-            text(buildMasterStepText(master, { subject: instruction, step: 1, totalStrokesSoFar: 0, planField: c.PLAN_FIELD, voice: mcpVoice(c) })),
+            text(buildMasterStepText(master, { subject: instruction, step: 1, maxSteps: c.MAX_STEPS_PER_INSTRUCTION, totalStrokesSoFar: 0, planField: c.PLAN_FIELD, voice: mcpVoice(c) })),
           ],
         };
       }
@@ -271,7 +271,7 @@ export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: s
       const master = studio.master;
       if (master && studio.finished) return fail(`The sheet is finished: ${master.name} does not retouch it. Offer the person a new sheet.`);
       const maxSteps = studio.maxSteps;
-      const minStepCount = master ? Math.min(master.minSteps, masterSteps(master)) : minSteps(c);
+      const minStepCount = master ? Math.min(master.minSteps, maxSteps) : minSteps(c);
       const step = Math.min(studio.step, maxSteps);
       const { call, painted: n, dropped, truncated, warnings } = studio.paint(args);
       console.error(
@@ -308,7 +308,7 @@ export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: s
           image(studio.png(c.GRID_OVERLAY)),
           text(
             master
-              ? buildMasterStepText(master, { subject: studio.instruction, step: step + 1, totalStrokesSoFar: studio.instructionStrokes, planField: c.PLAN_FIELD, voice: mcpVoice(c), afterOwnCall: true, warnings })
+              ? buildMasterStepText(master, { subject: studio.instruction, step: step + 1, maxSteps: c.MAX_STEPS_PER_INSTRUCTION, totalStrokesSoFar: studio.instructionStrokes, planField: c.PLAN_FIELD, voice: mcpVoice(c), afterOwnCall: true, warnings })
               : buildInstructionText({
               instruction: studio.instruction,
               step: step + 1,
