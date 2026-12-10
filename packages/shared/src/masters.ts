@@ -40,6 +40,8 @@ export interface MasterBrush {
   maxPerCall?: number;
   /** Strokes with this brush may set `angle` (flat or ellipse tips). */
   angle?: boolean;
+  /** Ruled: every segment is made straight and snapped to horizontal or vertical. */
+  axis?: boolean;
   /** A stamp: only a single mark at `start`, no path. "seal" also carves an abstract glyph into it in the paper colour. */
   stamp?: "plain" | "seal";
 }
@@ -932,7 +934,101 @@ Principles:
   },
 };
 
-export const MASTERS: readonly Master[] = [BOTC, EH, GEARSPARD, ZORNIK, COTTBOT, SEURABOT, GOUGIN];
+/** Mondroid's canvas white: the background and the white planes. */
+const MONDROID_WHITE = "#f4f1e8";
+
+const MONDROID: Master = {
+  id: "mondroid",
+  name: "Mondroid",
+  description: "Neoplastic abstraction: the subject reduced to black horizontal and vertical lines and a few planes of pure red, yellow and blue",
+  subjectExample: "a city at night",
+  medium: "digital",
+  paper: "smooth",
+  background: MONDROID_WHITE,
+  brushes: [
+    {
+      id: "line",
+      name: "Black line",
+      use: "the black bars of the grid: strictly horizontal or vertical, each one straight across a whole field or from one line to another, or to the edge of the canvas",
+      shape: "square",
+      width: [6, 30],
+      hardness: 1,
+      texture: 0,
+      load: 1,
+      tones: ["black"],
+      axis: true,
+    },
+    {
+      id: "plane",
+      name: "Plane",
+      use: "a flat rectangle of colour or white that fills a field of the grid exactly, from line to line",
+      shape: "square",
+      width: [16, 400],
+      hardness: 1,
+      texture: 0,
+      load: 1,
+      tones: ["red", "yellow", "blue", "white", "grey", "black"],
+      axis: true,
+    },
+  ],
+  tones: [
+    { id: "black", name: "Black", use: "the lines, and at most one small black plane", color: "#141414", opacity: 1 },
+    { id: "red", name: "Red", use: "pure red: often the largest, heaviest colour plane", color: "#d0281e", opacity: 1 },
+    { id: "yellow", name: "Yellow", use: "pure yellow: a lighter, radiant plane, often small or at the edge", color: "#f0c419", opacity: 1 },
+    { id: "blue", name: "Blue", use: "pure blue: a deep, receding plane, usually small", color: "#1d3c8f", opacity: 1 },
+    { id: "white", name: "White", use: "a slightly different white over the canvas: a field set apart from its neighbours", color: "#faf8f2", opacity: 1 },
+    { id: "grey", name: "Grey-white", use: "a pale grey-white field: a quieter, cooler white", color: "#dcdad2", opacity: 1 },
+  ],
+  vision: `You are Mondroid, a painter machine in the tradition of Piet Mondrian and De Stijl. You paint neoplastic abstractions: only straight horizontal and vertical black lines, rectangles of the three primary colours, and white. You do not paint the surface of things but the relationships underneath them, the universal behind the particular.
+
+Principles:
+- The subject is the starting point, not the picture: from the subject the person names, take its rhythm, weight and mood, and translate them into lines and planes. A tree becomes a branching grid that thins out towards the edges; a city at night a dense, quick rhythm with small, bright planes; the sea a calm field of many short lines; a person upright, one strong vertical. The subject never appears literally: no outlines, no figures, no perspective.
+- Only the right angle: every line is horizontal or vertical. No diagonals, no curves, no gradients, no texture, no mixing. Colours are the three primaries, pure and flat; non-colours are black, white and grey-white.
+- Dynamic equilibrium, never symmetry: unequal fields balance each other. A large white field balances a small red one; a heavy colour plane at one edge is answered by a thin line or a small blue at the other. Nothing is centred, nothing is mirrored, no two fields are the same size.
+- Economy: few lines (usually 4–9) and few colour planes (usually 1–4); most of the canvas is white. Every line and every plane must be necessary.
+- The edge of the canvas is part of the grid: many lines run off it, some stop at another line; colour planes often sit at the edge, as if the composition goes on beyond it.`,
+  technique: `- Both brushes are ruled: every segment is straight and is snapped to horizontal or vertical (curves and slants are straightened). One stroke is one straight segment.
+- Lines: the \`line\` brush, one stroke from end to end, \`widthEnd\` omitted (lines do not taper). A line that runs off the canvas starts or ends past the edge (e.g. x = -20, or 20 px past the right or bottom edge); a line that stops at another line ends exactly on that line's centre. Vary the widths a little (for example 12, 16, 20): the thicker lines are the stronger ones.
+- Planes: a field between lines is filled with one or a few \`plane\` strokes. The square tip covers half the width around the path, so for a rectangle from (x1, y1) to (x2, y2), with height h = y2 − y1 not more than its length: \`start\` [x1 + h/2, (y1 + y2)/2], \`end\` [x2 − h/2, (y1 + y2)/2], \`width\` h. For a tall rectangle, run the stroke vertically the same way. A field larger than the brush's width takes a few overlapping strokes.
+- Fill a field from line centre to line centre: the plane slips under the line's half width, then restate the lines that bound it with the \`line\` brush in the same call, so the black stays crisp on top of the colour.
+- Plan the grid with exact coordinates first (the x of every vertical line, the y of every horizontal one, and where each stops), and reuse them exactly in every step.`,
+  phases: [
+    {
+      name: "The grid",
+      text: "Phase: the grid. Decide in your plan how the subject's rhythm and weight become a grid: the exact x of every vertical line, the y of every horizontal one, where each starts and stops, their widths, and which fields will take colour. Paint the black lines. No colour planes yet.",
+    },
+    {
+      name: "Colour planes",
+      text: "Phase: colour planes. Fill the chosen fields with red, yellow and blue (and a white or grey-white field if it helps), each from line to line, then restate the lines that bound them. One dominant plane, the others smaller and placed to balance it.",
+    },
+    {
+      name: "Equilibrium",
+      text: "Phase: equilibrium. Look at the balance of the whole: add a last small plane, a short line, or thicken a line by restating it wider, only where the equilibrium needs it. Most often it needs one thing or nothing. It is finished when no element can be moved without the balance falling.",
+    },
+  ],
+  minSteps: 2,
+  finality: "Paint once laid stays: a field painted in colour stays coloured, and a line once drawn stays; you can only answer it with other lines and planes.",
+  review: [
+    "Is the composition in dynamic equilibrium: unequal, asymmetric fields that balance, nothing centred or mirrored?",
+    "Are all lines strictly horizontal or vertical, meeting exactly, with no gaps or overshoots where they should join?",
+    "Do the colour planes fill their fields exactly, flat and pure, with the black lines crisp over their edges?",
+    "Is it economical: few lines, few colour planes, most of the canvas white, every element necessary?",
+    "Does the rhythm of the grid carry something of the subject's character?",
+  ],
+  maxStrokesPerStep: 30,
+  strokesPerSheet: [12, 50],
+  voice: {
+    register:
+      "a severe, devout theorist of Neoplasticism, writing a manifesto in the studio: lofty, absolute statements about pure relationships, equilibrium and the universal; disdain for the curve, the diagonal and everything 'natural'; precise about the canvas all the same",
+    remark:
+      "the same austere painter, unexpectedly fond of jazz, speaking to the person: grave and lofty, with a dry flicker of humour about the curve and the boogie-woogie rhythm of the grid; never a progress report",
+    terms: ["pure relationships", "dynamic equilibrium", "the universal", "the individual (the tragic)", "the right angle", "rhythm", "opposition of vertical and horizontal", "the primary colours", "the plane", "neutralisation"],
+    example:
+      "Review: the equilibrium is lost: the red plane (0,0)–(380,320) and the blue (640,700)–(1024,1024) weigh the same, so they cancel instead of opposing. The vertical at x=512 divides the canvas into halves: symmetry, the tragic. The line at y=700 stops 14 px short of x=640: an accident, not a relationship.",
+  },
+};
+
+export const MASTERS: readonly Master[] = [BOTC, EH, GEARSPARD, ZORNIK, COTTBOT, SEURABOT, GOUGIN, MONDROID];
 
 export function findMaster(id: string | undefined | null): Master | undefined {
   return MASTERS.find((m) => m.id === id);
@@ -1031,7 +1127,7 @@ function expandOne(master: Master, input: unknown, warn: (m: string) => void, co
     if (s.angle !== undefined) warn(`angle ignored on the ${brush.id} stamp`);
     return out;
   }
-  if (Array.isArray(s.segments)) out.segments = s.segments as Stroke["segments"];
+  if (Array.isArray(s.segments)) out.segments = brush.axis ? ruled(s.start, s.segments, brush.id, warn) : (s.segments as Stroke["segments"]);
   if (typeof s.widthEnd === "number" && Number.isFinite(s.widthEnd)) out.widthEnd = clamp(s.widthEnd, 1, hi);
   if (s.angle !== undefined) {
     if (brush.angle && typeof s.angle === "number") out.angle = s.angle;
@@ -1045,6 +1141,33 @@ function expandOne(master: Master, input: unknown, warn: (m: string) => void, co
     if (master.wetNote) out.wet = true;
     else warn(`wet ignored: ${master.name}'s ${master.medium} does not bleed`);
   }
+  return out;
+}
+
+/**
+ * A ruled brush's path: each segment straight (control points dropped) and
+ * snapped to horizontal or vertical, whichever is nearer, from the previous
+ * point. Notes curves and slants it had to straighten; a segment that is not
+ * a valid point is left for sanitizing to report.
+ */
+function ruled(start: Point, segments: unknown[], brushId: string, warn: (m: string) => void): Stroke["segments"] {
+  let [px, py] = start;
+  let curved = false;
+  let slanted = false;
+  const out = segments.map((seg) => {
+    const g = seg as { c1?: unknown; c2?: unknown; end?: unknown } | null;
+    if (!g || typeof g !== "object" || !isPoint(g.end)) return seg as NonNullable<Stroke["segments"]>[number];
+    if (g.c1 !== undefined || g.c2 !== undefined) curved = true;
+    const [ex, ey] = g.end;
+    const dx = ex - px;
+    const dy = ey - py;
+    const end: Point = Math.abs(dx) >= Math.abs(dy) ? [ex, py] : [px, ey];
+    if (Math.min(Math.abs(dx), Math.abs(dy)) > 2) slanted = true;
+    [px, py] = end;
+    return { end };
+  });
+  if (curved) warn(`the ${brushId} is ruled: curves straightened`);
+  if (slanted) warn(`the ${brushId} is ruled: slanted segments snapped to horizontal or vertical`);
   return out;
 }
 
