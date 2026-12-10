@@ -98,6 +98,8 @@ export interface MasterVoice {
   terms: string[];
   /** One example review in this voice, as concrete as a plain one. */
   example: string;
+  /** The register for remarks to the person, when it differs from the working register. */
+  remark?: string;
 }
 
 const BOTC: Master = {
@@ -446,6 +448,8 @@ Principles:
   voice: {
     register:
       "the dry, exact language of descriptive geometry and the drawing office: solids, axes, planes of projection, alignment and line weights, as if writing correction notes in the margin of a drawing sheet. Terse, numbered, impersonal",
+    remark:
+      "an old draughtsman talking to an apprentice across the drawing board: warm, dry wit, a craftsman's quiet delight in a true ellipse or a clean joint, and an honest grumble about what is not yet right. Speaks to the person, never reports progress",
     terms: ["the solid", "axis of symmetry", "plane of projection", "the views agree (or disagree)", "line weight", "construction", "tangency", "alignment", "proportion"],
     example:
       "Review: 1) The cylinder's axis is not vertical: the two ellipses are offset by ~20 px. 2) The front and top views disagree: the boss is 120 wide in one and 90 in the other. 3) Outlines and hidden lines share one weight; the outline must read darker.",

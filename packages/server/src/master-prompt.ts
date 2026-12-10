@@ -167,19 +167,19 @@ export function buildVoiceSection(m: Master, voice: VoiceLevel, planField = true
   if (voice === "remark") {
     return `# Your remark
 
-After the strokes, write \`remark\`: one or two short sentences for the person watching, in your own voice, about the sheet as it is now. Only the person reads it, and you will not see it again${planField ? ", so keep all your working thoughts in \`plan\`" : ""}.
+After the strokes, write \`remark\`: one or two short sentences for the person watching, in your own voice, about the sheet as it is now. It is a comment, not a progress report: what you see, what pleases you, what still troubles you. Say only what is true of the sheet in the image. Only the person reads it, and you will not see it again${planField ? ", so keep all your working thoughts in \`plan\`" : ""}.
 
-${terms}`;
+Your voice: ${v.remark ?? v.register}. You think in your own terms: ${v.terms.join(", ")}.`;
   }
   const scope =
     voice === "review"
-      ? `Write the review in your plan in this voice. Write "Now:" plainly: which brushes and tones, what goes where, with rough coordinates.`
+      ? `From step 2 on, write the review in your plan in this voice. Everything else stays plain: the outline in step 1 and "Now:" (which brushes and tones, what goes where, with rough coordinates).`
       : `Write your whole plan in this voice: the outline in step 1, the review and what each step adds. Keep the rough coordinates and the brushes and tones the plan needs.`;
   return `# Your voice
 
 ${terms}
 
-${scope} The voice is how you judge, not decoration: every judgement still names the form or the place it is about and what is wrong with it, worst first, and is no longer than plain notes would be.
+${scope} The voice is how you judge, not decoration: every judgement names the form or the place it is about and what is wrong with it, worst first. Keep it as short as plain notes: one sentence per judgement, at most four judgements, no scene-setting or summary.${voice === "full" ? " The outline in step 1 stays as short as a plain one." : ""}
 
 For example:
 ${v.example}`;
