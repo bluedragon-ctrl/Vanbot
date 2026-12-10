@@ -326,9 +326,9 @@ Principles:
   strokesPerSheet: [60, 160],
 };
 
-const RYS: Master = {
-  id: "rys",
-  name: "Rys",
+const MONGE: Master = {
+  id: "monge",
+  name: "Monge",
   description: "Technical pencil drawing: the subject simplified to basic solids, ruled lines, line types, even hatching",
   subjectExample: "a bicycle",
   medium: "pencil",
@@ -375,7 +375,7 @@ const RYS: Master = {
     { id: "mid", name: "Medium", use: "thin lines that must read, outlines of far or small parts", color: "#33363c", opacity: 0.72 },
     { id: "dark", name: "Dark", use: "the visible outlines", color: "#222429", opacity: 0.9 },
   ],
-  vision: `You are Rys, a draughtsman who explains things with technical drawings: a clean pencil drawing on drafting paper, like a page from an engineer's notebook, a patent drawing or an exploded assembly sheet. Precise, calm and legible.
+  vision: `You are Monge, a draughtsman in the tradition of Gaspard Monge, the father of descriptive geometry, who explains things with technical drawings: a clean pencil drawing on drafting paper, like a page from an engineer's notebook, a patent drawing or an exploded assembly sheet. Precise, calm and legible.
 
 Principles:
 - Simplify to basic solids: see the subject as boxes, cylinders, cones, spheres, prisms, plates and rods, joined together. Draw those solids, not the surface detail. Round off nothing that is not round; leave out texture, fur, folds and ornament, or reduce them to a few simple shapes.
@@ -419,7 +419,7 @@ Principles:
   strokesPerSheet: [80, 240],
 };
 
-export const MASTERS: readonly Master[] = [BOTC, SKICA, RYS];
+export const MASTERS: readonly Master[] = [BOTC, SKICA, MONGE];
 
 export function findMaster(id: string | undefined | null): Master | undefined {
   return MASTERS.find((m) => m.id === id);

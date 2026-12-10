@@ -126,11 +126,11 @@ describe("expandMasterStroke (Skica)", () => {
   });
 });
 
-describe("expandMasterStroke (Rys)", () => {
-  const rys = findMaster("rys")!;
+describe("expandMasterStroke (Monge)", () => {
+  const monge = findMaster("monge")!;
   const run = (raw: unknown) => {
     const notes: string[] = [];
-    return { strokes: expandMasterStroke(rys, raw, (m) => notes.push(m)), notes };
+    return { strokes: expandMasterStroke(monge, raw, (m) => notes.push(m)), notes };
   };
 
   it("rules hard, even pencil lines", () => {
