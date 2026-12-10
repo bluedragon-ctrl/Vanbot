@@ -3,7 +3,7 @@
  * picture Claude paints through the MCP tools. Listens to /mcp-live/events and
  * animates each `paint` call with the brush engine at the chosen draw speed.
  */
-import { createBrushRenderer, fillBackground, pathLength, type SanitizedStroke } from "@vanbot/shared";
+import { createBrushRenderer, fillBackground, finishPainting, isMedium, isPaper, pathLength, type SanitizedStroke } from "@vanbot/shared";
 import { browserCanvasFactory, downloadBlob, get2d } from "./canvas.js";
 import { initNotesView, renderTimeline, techToggle } from "./notes-view.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration } from "./speed.js";
@@ -43,6 +43,9 @@ const messagesEl = $<HTMLDivElement>("messages");
 const speedSelect = $<HTMLSelectElement>("speed");
 const renderer = createBrushRenderer(browserCanvasFactory);
 const SPEED_KEY = "vanbot.live.speed";
+const finishedCanvas = $<HTMLCanvasElement>("finished");
+const finishToggle = $<HTMLInputElement>("finish");
+const FINISH_KEY = "vanbot.live.finish";
 
 // The live view only animates: no step-by-step speed (there is no Next button).
 for (const s of DRAW_SPEEDS.filter((s) => !s.manual)) speedSelect.add(new Option(s.name, s.id));
@@ -66,6 +69,49 @@ let connected = false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 const before = document.createElement("canvas");
+
+/** The finished look on the overlay no longer matches the canvas. */
+let finishStale = true;
+let finishTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Paint the finished look (see finish.ts) of the canvas onto the overlay canvas. */
+function renderFinished() {
+  if (!info) return;
+  if (finishedCanvas.width !== canvas.width || finishedCanvas.height !== canvas.height) {
+    finishedCanvas.width = canvas.width;
+    finishedCanvas.height = canvas.height;
+  }
+  finishPainting(ctx, get2d(finishedCanvas), renderer.surface(ctx), {
+    medium: isMedium(info.medium) ? info.medium : "digital",
+    paper: isPaper(info.paper) ? info.paper : "smooth",
+  });
+  finishStale = false;
+}
+
+/** Show the finished look while nothing is being drawn, the plain canvas while strokes appear. */
+function updateFinish() {
+  clearTimeout(finishTimer);
+  if (!finishToggle.checked || !info || pending > 0) {
+    finishedCanvas.hidden = true;
+    return;
+  }
+  if (!finishStale) {
+    finishedCanvas.hidden = false;
+    return;
+  }
+  // After the page has updated (it takes a few hundred ms on a big canvas).
+  finishTimer = setTimeout(() => {
+    renderFinished();
+    finishedCanvas.hidden = false;
+  }, 30);
+}
+
+// On unless the person turned it off.
+finishToggle.checked = localStorage.getItem(FINISH_KEY) !== "0";
+finishToggle.addEventListener("change", () => {
+  localStorage.setItem(FINISH_KEY, finishToggle.checked ? "1" : "0");
+  updateFinish();
+});
 
 /** Draw one stroke gradually along its path; false if a reset interrupted it. */
 async function drawGradually(stroke: SanitizedStroke, ms: number, gen: number): Promise<boolean> {
@@ -102,6 +148,7 @@ async function animateCall(call: PaintCall, gen: number) {
       pending = Math.max(0, pending - 1);
       drawing = undefined;
       showPhase();
+      updateFinish();
     }
   }
 }
@@ -143,6 +190,8 @@ function redraw(all: PaintCall[]) {
   }
   renderer.dry();
   fillBackground(ctx, info.background);
+  renderer.setSurface(ctx, null);
+  finishStale = true;
   for (const call of all) {
     renderer.dry();
     renderer.renderStrokes(ctx, call.strokes);
@@ -271,12 +320,14 @@ function handle(e: StudioEvent) {
   } else if (e.type === "call") {
     calls.push(e.call);
     pending++;
+    finishStale = true;
     const gen = generation;
     queue = queue.then(() => animateCall(e.call, gen));
   }
   showInfo();
   showNotes();
   showPhase();
+  updateFinish();
   statusEl.classList.remove("error");
   statusEl.textContent = `${info.calls} paint call${info.calls === 1 ? "" : "s"} · ${info.strokes} strokes on the canvas`;
 }
@@ -296,7 +347,9 @@ function connect() {
 }
 
 $<HTMLButtonElement>("download").addEventListener("click", () => {
-  canvas.toBlob((blob) => blob && downloadBlob(blob, `vanbot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`), "image/png");
+  if (finishToggle.checked && finishStale) renderFinished();
+  const picture = finishToggle.checked ? finishedCanvas : canvas;
+  picture.toBlob((blob) => blob && downloadBlob(blob, `vanbot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`), "image/png");
 });
 
 initNotesView();
