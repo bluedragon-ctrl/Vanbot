@@ -53,6 +53,8 @@ const EnvSchema = z.object({
     .pipe(z.enum(["", "low", "medium", "high", "xhigh", "max"]))
     .transform((v) => (v === "" ? undefined : v)),
   PLAN_FIELD: bool.default(true),
+  /** Experimental: "compact" = short stroke keys and the path as one point list (fewer output tokens). */
+  STROKE_FORMAT: z.string().trim().toLowerCase().default("full").transform((v) => v || "full").pipe(z.enum(["full", "compact"])),
   /** Experimental: give each step a phase (sketch, big picture, details, detail fixes). */
   STEP_PHASES: bool.default(false),
   /** Before step 1, a discarded study on a scratch copy of the canvas, so Claude sees how its strokes look. */

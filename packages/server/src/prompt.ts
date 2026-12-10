@@ -92,14 +92,23 @@ You can only act by calling the \`paint\` tool. ${
 
 Pixel coordinates: x from 0 (left) to ${W} (right), y from 0 (top) to ${H} (bottom). Origin is the top-left corner. Brush widths are in pixels too. The canvas background is ${bg}.`);
 
+  const compact = c.STROKE_FORMAT === "compact";
   sections.push(`# Stroke format
 
-Each stroke is one brush movement:
+Each stroke is one brush movement${compact ? `. This guide names the fields by their full names, but in the \`paint\` call you write every stroke in the compact format, with these short keys:
+
+- \`c\` = \`color\`, \`c2\` = \`color2\`, \`o\` = \`opacity\`, \`h\` = \`hardness\`, \`s\` = \`shape\`, \`a\` = \`aspect\`, \`r\` = \`angle\`. \`medium\`, \`load\`, \`texture\`, \`wet\` and \`erase\` keep their names.
+- \`w\` = \`width\`; for a taper write \`w\` as [width, widthEnd].
+- \`p\` = the path (\`start\` and \`segments\` below): a list of points. The first item is the start point [x, y]; each further item goes on from the previous point, either a straight line to [x, y] or a cubic Bézier curve [c1x, c1y, c2x, c2y, x, y]. A path with only the start point is a single stamp.
+
+Example, a tapered curve, then a straight line, in a soft flat brush: { "c": "#e76f51", "w": [12, 2], "s": "flat", "h": 0.5, "p": [[100, 500], [200, 400, 300, 600, 400, 500], [700, 500]] }
+
+The fields:` : ":"}
 
 - \`color\`: "#rrggbb" (required, except for eraser strokes).
 - \`width\`: brush size in px (required). For round it is the diameter; for square the side length; for flat and ellipse the long side of the tip.
 - \`start\`: [x, y] where the brush touches down (required).
-- \`segments\`: the path, a list of cubic Bézier segments, each going from the previous point to \`end\`: { "c1": [x, y], "c2": [x, y], "end": [x, y] }. Omit c1 and c2 for a straight line: { "end": [x, y] }. Omit \`segments\` (or leave it empty) for a single stamp at \`start\`: a dot, filled circle, filled square, leaf shape, ...
+- \`segments\`: the path, a list of cubic Bézier segments, each going from the previous point to \`end\`${compact ? "" : `: { "c1": [x, y], "c2": [x, y], "end": [x, y] }. Omit c1 and c2 for a straight line: { "end": [x, y] }`}. ${compact ? "With only the start point in \`p\`, the stroke is" : "Omit \`segments\` (or leave it empty) for"} a single stamp at \`start\`: a dot, filled circle, filled square, leaf shape, ...
 - \`shape\`: brush tip, "round" (default), "square", "flat" or "ellipse".
 - \`opacity\`: 0..1, default 1. The whole stroke is painted evenly at this opacity; overlapping parts of the same stroke do not get darker.
 - \`widthEnd\`: optional; the width changes linearly from \`width\` to \`widthEnd\` along the stroke (tapers: grass blades, hair, brush tips, tails).
@@ -130,7 +139,7 @@ Tips:
 - Omit control points for straight lines. Keep control points reasonably close to the segment.
 - Never build a shape from many thin stacked rows or columns: it looks like stair-steps. Use one stroke per form instead:
   - Disc (sun, moon, ball): one round stamp with width = diameter. For a half-disc (setting sun), stamp the full disc, then paint what is in front of it (the sea) over the lower half.
-  - Triangle with a horizontal base (sail, roof, mountain, tree): one flat stroke with \`angle\` 0, \`aspect\` 0.05, \`width\` = base length and \`widthEnd\` = 1, going straight from the middle of the base to the apex. Example: base from (100, 600) to (300, 600), apex (150, 400) → start [200, 600], segments [{ "end": [150, 400] }], width 200. For a right-angled sail with a vertical edge at the mast x = m: start [m + base/2, base y], end [m, top y].
+  - Triangle with a horizontal base (sail, roof, mountain, tree): one flat stroke with \`angle\` 0, \`aspect\` 0.05, \`width\` = base length and \`widthEnd\` = 1, going straight from the middle of the base to the apex. Example: base from (100, 600) to (300, 600), apex (150, 400) → ${compact ? `path [[200, 600], [150, 400]]` : `start [200, 600], segments [{ "end": [150, 400] }]`}, width 200. For a right-angled sail with a vertical edge at the mast x = m: start [m + base/2, base y], end [m, top y].
   - Tall rectangle or tapered tower (lighthouse, chimney, tree trunk, post): the same flat stroke as for the triangle, but with \`widthEnd\` = the top width instead of 1, going straight up from the middle of the bottom edge to the middle of the top edge. For straight sides set \`widthEnd\` = \`width\`.
   - Long tapered forms (leaves, blades of grass, flames, brush marks): one curved stroke with \`widthEnd\` smaller than \`width\`.
 - Irregular natural forms (rocks, cliffs, hills, bushes, tree crowns, clouds) are not one smooth ellipse: build them from several overlapping strokes of different sizes and angles, in two or three related tones (a darker shadow side, a lighter lit side), with an uneven outline.

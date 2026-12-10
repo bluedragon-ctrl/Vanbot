@@ -22,6 +22,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "render": "tsx --conditions=source tools/render-strokes.ts",
     "dump-prompts": "tsx --conditions=source tools/dump-prompts.ts",
+    "measure-format": "tsx --conditions=source tools/measure-stroke-format.ts",
     "analyze-runs": "tsx tools/analyze-runs.ts",
     "mcp": "npm run mcp -w @vanbot/server",
     "mcp-config": "node tools/mcp-config.mjs"
