@@ -50,7 +50,7 @@ describe("MASTER_VOICE", () => {
   it("review keeps step 1 plain, and both levels cap the length", () => {
     const review = buildMasterSystemPrompt(cfg({ MASTER_VOICE: "review" }), botc, { toolForced: true, voice: "review" });
     expect(review).toContain("From step 2 on, write the review in your plan in this voice");
-    expect(review).toContain("at most four judgements");
+    expect(review).toContain("the review at most 60 words");
     const full = buildMasterSystemPrompt(cfg({ MASTER_VOICE: "full" }), botc, { toolForced: true, voice: "full" });
     expect(full).toContain("The outline in step 1 stays as short as a plain one");
   });

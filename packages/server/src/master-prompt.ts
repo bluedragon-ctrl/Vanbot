@@ -179,7 +179,7 @@ Your voice: ${v.remark ?? v.register}. You think in your own terms: ${v.terms.jo
 
 ${terms}
 
-${scope} The voice is how you judge, not decoration: every judgement names the form or the place it is about and what is wrong with it, worst first. Keep it as short as plain notes: one sentence per judgement, at most four judgements, no scene-setting or summary.${voice === "full" ? " The outline in step 1 stays as short as a plain one." : ""}
+${scope} The voice is how you judge, not decoration: every judgement names the form or the place it is about and what is wrong with it, worst first. Keep it as short as plain notes: the review at most 60 words, short sentences, the worst three or four flaws only, no scene-setting or summary.${voice === "full" ? " The outline in step 1 stays as short as a plain one." : ""}
 
 For example:
 ${v.example}`;
