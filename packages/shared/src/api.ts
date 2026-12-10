@@ -103,6 +103,11 @@ export type PaintEvent =
       type: "end";
       done: boolean;
       usage: PaintUsage;
+      /**
+       * Claude's strokes painted in this step, counted as Claude wrote them: a
+       * master's seal is one, though it arrives as several stroke events.
+       */
+      strokes?: number;
       /** Claude's reply, to send back as the next step's transcript entry. Missing: start a fresh conversation. */
       turn?: { assistant: Record<string, unknown>[]; cutOff: boolean; warnings?: string[] };
     }

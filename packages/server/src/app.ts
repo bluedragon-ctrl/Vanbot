@@ -99,8 +99,8 @@ export function createApp(c: ServerConfig, painter = createPainter(c)) {
             await send(next.value);
             next = await run.next();
           }
-          const { done, usage, turn } = next.value;
-          await send({ type: "end", done, usage, turn });
+          const { done, usage, turn, strokes } = next.value;
+          await send({ type: "end", done, usage, strokes, turn });
         } catch (err) {
           const e = toPaintError(err);
           if (e.status === 499) return;

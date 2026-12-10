@@ -87,6 +87,7 @@ npm run smoke -w @vanbot/server -- "paint a red sun over a blue sea"
 | `PAPER_TEXTURE` | | Paper for every textured stroke: `smooth`, `cold` or `rough`. Empty = per style persona (see Paint media). The Paper menu in the app overrides it. |
 | `APP_PASSWORD` | | If set, every `/api` request needs it in the `x-app-password` header (the UI asks for it). |
 | `PORT` | `8787` | Server port. |
+| `HOST` | `127.0.0.1` | Address the server listens on. The default lets only this computer reach it. Set `0.0.0.0` (or `::`) to open it to your network, and then set `APP_PASSWORD` too, or anyone who can reach it can spend your API credit. |
 | `MCP_LIVE_PORT` | `8790` | Port of the MCP server's live view (see Painting from the Claude app). `0` = no live view. |
 | `MCP_OUTPUT_DIR` | `paintings` | Where the MCP tool `save_picture` writes PNG and JSON; relative to the repo root unless absolute. |
 | `RUN_LOG` | `false` | Log every run for later analysis (see Run log). |

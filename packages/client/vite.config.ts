@@ -23,6 +23,9 @@ export default defineConfig(({ mode }) => {
   // The single .env lives at the repo root; we only need the ports for the proxy.
   const env = loadEnv(mode, repoRoot, "");
   const apiPort = env.PORT || "8787";
+  // The API listens on HOST (default 127.0.0.1); a wildcard address is reached through loopback.
+  const host = env.HOST?.trim() || "127.0.0.1";
+  const apiHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host.includes(":") ? `[${host}]` : host;
   return {
     resolve: {
       // Use @vanbot/shared's TypeScript sources directly (no build step in dev).
@@ -31,7 +34,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
-        "/api": `http://localhost:${apiPort}`,
+        "/api": `http://${apiHost}:${apiPort}`,
         // Live view of the MCP server (npm run mcp), on the port it actually got.
         "/mcp-live": `http://localhost:${mcpLivePort(env.MCP_LIVE_PORT || "8790")}`,
       },
