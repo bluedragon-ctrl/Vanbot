@@ -101,7 +101,9 @@ const text = (t: string) => ({ type: "text" as const, text: t });
 const image = (png: Buffer) => ({ type: "image" as const, data: png.toString("base64"), mimeType: "image/png" });
 const fail = (t: string): CallToolResult => ({ content: [text(t)], isError: true });
 
-export function createMcpServer(c: ServerConfig, studio: Studio, liveUrl: string | undefined): Server {
+export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: string | undefined): Server {
+  // The MCP studio sanitizes full-format strokes only (the compact format is for the web app's own calls).
+  const c: ServerConfig = { ...config, STROKE_FORMAT: "full" };
   const paintTool = buildPaintTool(c);
   // One paint tool for artists and masters: a master's strokes name a brush and a tone.
   const strokeSchema = (paintTool.input_schema.properties as { strokes: { items: { properties: Record<string, unknown>; description?: string } } }).strokes.items;

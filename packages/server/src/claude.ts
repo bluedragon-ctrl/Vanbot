@@ -6,6 +6,7 @@ import {
   isMedium,
   isPaper,
   JsonObjectScanner,
+  expandCompactStroke,
   masterSteps,
   paintingMaterials,
   sanitizeStroke,
@@ -458,7 +459,9 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
     const accept = (raw: unknown): SanitizedStroke[] => {
       const n = ++seen;
       const warn = (m: string) => warnings.push(`stroke ${n}: ${m}`);
-      const plain = master ? expandMasterStroke(master, raw, warn, brushCounts) : [raw];
+      const plain = master
+        ? expandMasterStroke(master, raw, warn, brushCounts)
+        : [c.STROKE_FORMAT === "compact" ? expandCompactStroke(raw, warn) : raw];
       const strokes = plain.flatMap((p) => sanitizeStroke(p, sanitizeOptions(), warn) ?? []);
       if (strokes.length === 0) dropped++;
       else if (emitted >= maxStrokes) truncated++;

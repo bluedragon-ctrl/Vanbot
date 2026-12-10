@@ -12,6 +12,41 @@ const point = (description: string) => ({
   maxItems: 2,
 });
 
+/**
+ * The compact stroke (STROKE_FORMAT=compact, see compact.ts in @vanbot/paint):
+ * short keys for the common fields, width optionally [width, widthEnd], and
+ * the path as one list of points. The rarer fields keep their full schema.
+ */
+function compactStrokeSchema(full: Record<string, Record<string, unknown>>) {
+  const rare = ["medium", "load", "texture", "wet", "erase"] as const;
+  return {
+    type: "object",
+    description: "A brush stroke in the compact format: short keys, the path as a list of points.",
+    properties: {
+      c: { type: "string", description: 'color "#rrggbb"; required unless erase is true' },
+      w: {
+        description: "width: brush size in px, or [width, widthEnd] for a linear taper",
+        anyOf: [{ type: "number" }, { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }],
+      },
+      p: {
+        type: "array",
+        minItems: 1,
+        maxItems: MAX_SEGMENTS + 1,
+        description: `path: first the start point [x, y]; then each item is a straight line to [x, y] or a cubic Bézier [c1x, c1y, c2x, c2y, x, y] (max ${MAX_SEGMENTS} after the start). Only the start point = a single stamp.`,
+        items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 6 },
+      },
+      s: { ...full.shape, description: 'shape: brush tip; default "round"' },
+      o: { type: "number", description: "opacity 0..1, default 1" },
+      h: { type: "number", description: "hardness: 0 = very soft edge, 1 = sharp edge (default)" },
+      a: { type: "number", description: "aspect: tip height/width for flat (default 0.25) and ellipse (default 0.5)" },
+      r: { type: "number", description: "angle: tip rotation in degrees, clockwise; default 0" },
+      c2: { type: "string", description: 'color2: optional second "#rrggbb" on the brush, streaked in along the bristles' },
+      ...Object.fromEntries(rare.map((k) => [k, full[k]])),
+    },
+    required: ["w", "p"],
+  };
+}
+
 /** JSON schema of the `paint` tool (mirrors the zod stroke schema in @vanbot/shared). */
 export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
   const stroke = {
@@ -57,6 +92,7 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
   };
 
   const properties: Record<string, unknown> = {};
+  const strokeItems = c.STROKE_FORMAT === "compact" ? compactStrokeSchema(stroke.properties) : stroke;
   if (c.PLAN_FIELD) {
     properties.plan = {
       type: "string",
@@ -71,7 +107,7 @@ export function buildPaintTool(c: ServerConfig): Anthropic.Tool {
   properties.strokes = {
     type: "array",
     description: `Brush strokes, painted in order (max ${c.MAX_STROKES_PER_STEP}).`,
-    items: stroke,
+    items: strokeItems,
   };
   properties.done = {
     type: "boolean",

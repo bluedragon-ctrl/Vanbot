@@ -20,6 +20,7 @@ export {
   type Stroke,
 } from "./schema.js";
 export { MIN_ASPECT, WET_MEDIA, sanitizeStroke, sanitizeStrokes, type SanitizeOptions, type SanitizeResult } from "./sanitize.js";
+export { compactStroke, expandCompactStroke } from "./compact.js";
 export { computeStamps, pathLength, type Stamp } from "./sampling.js";
 
 // Rendering.
