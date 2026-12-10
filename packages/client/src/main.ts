@@ -31,7 +31,7 @@ import {
 import { showArtistInfo, showMasterInfo } from "./artist-info.js";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG } from "./config.js";
-import { initNotesView, rememberOpen, renderPlanBody, renderTimeline, techToggle, type TimelineEntry } from "./notes-view.js";
+import { initNotesView, rememberOpen, renderPlanBody, renderRemark, renderTimeline, techToggle, type TimelineEntry } from "./notes-view.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration, type DrawSpeed } from "./speed.js";
 import { parseStrokeFile, type InstructionRecord, type StrokeLogFile } from "./stroke-file.js";
 
@@ -244,20 +244,24 @@ function renderNotes(rec: InstructionRecord, latest: boolean): HTMLElement {
   const realPlans = plans.filter((p) => p.step >= 1).length;
   const title = document.createElement("span");
   title.textContent = `Painter's notes${realPlans > 1 ? ` · ${realPlans} steps` : ""}`;
+  const remarks = rec.remarks ?? [];
+  const remarkOf = (n: number) => remarks.filter((r) => r.step === n).map((r) => r.text).join(" ") || undefined;
   summary.append(title, techToggle());
   details.append(summary);
   let open = stepsOpen.get(rec);
   if (!open) stepsOpen.set(rec, (open = new Map()));
 
   const draft = draftCanvases.get(rec);
-  const stepNumbers = new Set(plans.map((p) => p.step));
+  const stepNumbers = new Set([...plans, ...remarks].map((p) => p.step));
   if (draft) stepNumbers.add(0);
   if (active) stepNumbers.add(active.step);
   const steps = [...stepNumbers].sort((a, b) => a - b);
 
   // One finished step with a plain plan: no timeline needed.
   if (steps.length === 1 && steps[0] === 1 && !active && rec.steps.length <= 1) {
-    details.append(renderPlanBody(plans.map((p) => p.text).join("\n"), "plan", open, "s1"));
+    const remark = remarkOf(1);
+    if (remark) details.append(renderRemark(remark));
+    if (plans.length) details.append(renderPlanBody(plans.map((p) => p.text).join("\n"), "plan", open, "s1"));
     return details;
   }
   const entries: TimelineEntry[] = steps.map((n) => {
@@ -276,6 +280,7 @@ function renderNotes(rec: InstructionRecord, latest: boolean): HTMLElement {
       key: `s${n}`,
       label: n === 0 ? "Study" : `Step ${n}`,
       text,
+      remark: remarkOf(n),
       fallback: n === 0 ? "study" : "plan",
       state: active?.step === n ? (active.painting ? "painting" : "planning") : "done",
       extra,
@@ -306,7 +311,7 @@ function renderMessages() {
     meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}`;
     div.append(meta);
     messagesEl.append(div);
-    if (rec.plans?.length || draftCanvases.has(rec) || progress.has(rec)) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
+    if (rec.plans?.length || rec.remarks?.length || draftCanvases.has(rec) || progress.has(rec)) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
   }
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
@@ -582,14 +587,15 @@ type PaintEnd = Extract<PaintEvent, { type: "end" }>;
 
 /**
  * One paint step: POST /api/paint and read its newline-delimited JSON events.
- * Calls `onStroke` for each stroke and `onPlan` for Claude's plan as they
- * arrive; resolves with the end event.
+ * Calls `onStroke` for each stroke, `onPlan` for Claude's plan and
+ * `onRemark` for a master's remark as they arrive; resolves with the end event.
  */
 async function paintStep(
   body: PaintRequest,
   signal: AbortSignal,
   onStroke: (stroke: unknown) => void,
   onPlan: (plan: string) => void,
+  onRemark?: (remark: string) => void,
 ): Promise<PaintEnd> {
   const res = await request("/api/paint", { method: "POST", body: JSON.stringify(body), signal });
   if (!res.body) throw new ApiError("The server sent no response body.", 0);
@@ -614,6 +620,7 @@ async function paintStep(
         const ev = JSON.parse(line) as PaintEvent;
         if (ev.type === "stroke") onStroke(ev.stroke);
         else if (ev.type === "plan") onPlan(ev.plan);
+        else if (ev.type === "remark") onRemark?.(ev.remark);
         else if (ev.type === "end") return ev;
         else if (ev.type === "error") throw new ApiError(`Error ${ev.status}: ${ev.error}`, ev.status);
       }
@@ -719,6 +726,9 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
       }, (plan) => {
         (record.plans ??= []).push({ step, text: plan });
         progress.set(record, { step, painting: true });
+        renderMessages();
+      }, (remark) => {
+        (record.remarks ??= []).push({ step, text: remark });
         renderMessages();
       }).finally(() => queue.close());
       const stepStrokes: SanitizedStroke[] = [];
@@ -1047,6 +1057,7 @@ loadFile.addEventListener("change", async () => {
       paper: item.paper,
       steps: [],
       plans: item.plans,
+      remarks: item.remarks,
     };
     history.push(rec);
     renderMessages();

@@ -97,6 +97,8 @@ export type PaintEvent =
   | { type: "stroke"; stroke: SanitizedStroke }
   /** Claude's plan for this step (after step 1 it starts with its review of the canvas), once complete. Usually before the strokes. */
   | { type: "plan"; plan: string }
+  /** A master's short remark in its own voice for the person (MASTER_VOICE=remark), after its strokes. Never sent back to Claude. */
+  | { type: "remark"; remark: string }
   | {
       type: "end";
       done: boolean;
@@ -107,7 +109,7 @@ export type PaintEvent =
   | { type: "error"; error: string; status: number };
 
 /** What a paint step yields while it streams: its plan and its strokes. */
-export type PaintStreamItem = Extract<PaintEvent, { type: "stroke" | "plan" }>;
+export type PaintStreamItem = Extract<PaintEvent, { type: "stroke" | "plan" | "remark" }>;
 
 export interface ApiError {
   error: string;

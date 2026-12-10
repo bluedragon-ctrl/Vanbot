@@ -14,6 +14,8 @@ export interface TimelineEntry {
   label: string;
   /** The plan text; missing while it is being written. */
   text?: string;
+  /** A master's remark in its own voice, shown under the headline. */
+  remark?: string;
   /** Section kind for plan text without labels. */
   fallback: SectionKind;
   state: StepState;
@@ -80,6 +82,14 @@ export function renderTimeline(entries: TimelineEntry[], openState: Map<string, 
   return list;
 }
 
+/** A master's remark (MASTER_VOICE=remark): a short quote in its own voice. */
+export function renderRemark(text: string, tag: "p" | "span" = "p"): HTMLElement {
+  const el = document.createElement(tag);
+  el.className = "remark";
+  el.textContent = `“${text.replace(/^["“]+|["”]+$/g, "")}”`;
+  return el;
+}
+
 /** The plan of a single step, without the timeline around it. */
 export function renderPlanBody(text: string, fallback: SectionKind, openState: Map<string, boolean>, key: string): HTMLElement {
   const body = document.createElement("div");
@@ -123,6 +133,7 @@ function renderStep(entry: TimelineEntry, openState: Map<string, boolean>): HTML
   const status = entry.state === "planning" ? "planning…" : entry.state === "painting" ? "painting…" : "";
   title.textContent = [headline(sections), status].filter(Boolean).join(" · ");
   summary.append(dot, label, title);
+  if (entry.remark) summary.append(renderRemark(entry.remark, "span"));
   details.append(summary);
   if (entry.extra) details.append(entry.extra);
   if (entry.text) details.append(renderPlanBody(entry.text, entry.fallback, openState, entry.key));

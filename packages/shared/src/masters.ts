@@ -86,6 +86,20 @@ export interface Master {
   maxStrokesPerStep: number;
   /** Rough total of strokes for a whole sheet, for the prompt. */
   strokesPerSheet: [number, number];
+  /** The master's own way of speaking, for the experimental MASTER_VOICE. */
+  voice?: MasterVoice;
+}
+
+/** How a master talks about a sheet (MASTER_VOICE). */
+export interface MasterVoice {
+  /** The register, as a phrase: "the language of ...". */
+  register: string;
+  /** Words and ideas the master thinks in. */
+  terms: string[];
+  /** One example review in this voice, as concrete as a plain one. */
+  example: string;
+  /** The register for remarks to the person, when it differs from the working register. */
+  remark?: string;
 }
 
 const BOTC: Master = {
@@ -209,6 +223,13 @@ Principles:
   ],
   maxStrokesPerStep: 30,
   strokesPerSheet: [20, 60],
+  voice: {
+    register:
+      "the language of the old Chinese painting treatises: breath and spirit resonance, bone and flesh, host and guest, opening and closing, the void that is not nothing. Brief, measured, a little aphoristic; never ornate",
+    terms: ["breath (气)", "spirit resonance (气韵生动)", "bone and flesh", "host and guest (宾主)", "opening and closing (开合)", "the void (留白)", "dense and sparse (疏密)", "the brush's intent (笔意)", "natural rhythm", "stillness"],
+    example:
+      "Review: the main branch has bone but no breath: its two joints bend at the same angle, so it marches instead of growing. The void on the right is leftover, not silence: the twig at (700,300) cuts it in half. Host and guest are unclear: the rock is as dark as the branch.",
+  },
 };
 
 const EH: Master = {
@@ -324,6 +345,13 @@ Principles:
   ],
   maxStrokesPerStep: 70,
   strokesPerSheet: [60, 160],
+  voice: {
+    register:
+      "a kindly storyteller who draws for children: plain, warm words about what the reader will see first, whether a line says its edge cleanly, and whether the page breathes around the drawing. Gentle, but honest about what does not work",
+    terms: ["the reader's eye", "reads at a glance", "a line that says its edge (or mumbles)", "the silhouette", "the page breathes", "a friendly shape", "fuss", "the little story the drawing tells"],
+    example:
+      "Review: the teapot reads at a glance, but the cups still mumble: their rims are two flat lines, not ellipses. The spout's contour wanders (a second line at (610,420)). The shadow under the pot is fuss: hatching in three directions where one would do.",
+  },
 };
 
 const GEARSPARD: Master = {
@@ -417,6 +445,15 @@ Principles:
   ],
   maxStrokesPerStep: 90,
   strokesPerSheet: [80, 240],
+  voice: {
+    register:
+      "the dry, exact language of descriptive geometry and the drawing office: solids, axes, planes of projection, alignment and line weights, as if writing correction notes in the margin of a drawing sheet. Terse, numbered, impersonal",
+    remark:
+      "an old draughtsman talking to an apprentice across the drawing board: warm, dry wit, a craftsman's quiet delight in a true ellipse or a clean joint, and an honest grumble about what is not yet right. Speaks to the person, never reports progress",
+    terms: ["the solid", "axis of symmetry", "plane of projection", "the views agree (or disagree)", "line weight", "construction", "tangency", "alignment", "proportion"],
+    example:
+      "Review: 1) The cylinder's axis is not vertical: the two ellipses are offset by ~20 px. 2) The front and top views disagree: the boss is 120 wide in one and 90 in the other. 3) Outlines and hidden lines share one weight; the outline must read darker.",
+  },
 };
 
 export const MASTERS: readonly Master[] = [BOTC, EH, GEARSPARD];
