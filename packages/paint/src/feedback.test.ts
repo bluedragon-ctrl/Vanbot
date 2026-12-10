@@ -38,6 +38,14 @@ describe("sanitize warnings", () => {
     expect(res.warnings[3]).toMatch(/^stroke 3: invalid color/);
   });
 
+  it("reports an unknown paper and the paper used instead", () => {
+    const stroke = { color: "#000000", width: 10, start: [10, 10], medium: "oil", paper: "Linen" };
+    const notes: string[] = [];
+    expect(sanitizeStroke(stroke, { ...opts, defaults: { paper: "rough" } }, (m) => notes.push(m))?.paper).toBe("rough");
+    expect(sanitizeStroke(stroke, opts, (m) => notes.push(m))?.paper).toBeUndefined();
+    expect(notes).toEqual(['unknown paper "Linen": painted on rough', 'unknown paper "Linen": painted on smooth']);
+  });
+
   it("says nothing about clean strokes", () => {
     const warn: string[] = [];
     sanitizeStroke({ color: "#123456", width: 40, start: [100, 100], segments: [{ end: [400, 120] }], shape: "flat", aspect: 0.2, angle: 30 }, opts, (m) =>

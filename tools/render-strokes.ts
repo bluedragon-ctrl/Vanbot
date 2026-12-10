@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
 import { parseArgs } from "node:util";
-import { createBrushRenderer, expandMasterStroke, fillBackground, finishPainting, type Ground, findMaster, findStyle, isMedium, isPaper, paintingMaterials, type Paper, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
+import { countMasterStroke, createBrushRenderer, expandMasterStroke, fillBackground, finishPainting, type Ground, findMaster, findStyle, isMedium, isPaper, paintingMaterials, type Paper, sanitizeStrokes, type CanvasFactory, type Medium } from "@vanbot/shared";
 
 const W = Number(process.env.CANVAS_WIDTH ?? 1024);
 const H = Number(process.env.CANVAS_HEIGHT ?? 1024);
@@ -71,7 +71,11 @@ for (const f of files) {
   if (!Array.isArray(raw)) raw = raw.strokes;
   if (master) {
     const counts = new Map<string, number>();
-    raw = raw.flatMap((s: unknown, i: number) => expandMasterStroke(master, s, (m) => console.log(`  stroke ${i + 1}: ${m}`), counts));
+    raw = raw.flatMap((s: unknown, i: number) => {
+      const out = expandMasterStroke(master, s, (m) => console.log(`  stroke ${i + 1}: ${m}`), counts);
+      if (out.length) countMasterStroke(master, s, counts);
+      return out;
+    });
   }
   if (opt["force-medium"]) raw = raw.map((s: object) => ({ ...s, medium: opt["force-medium"] }));
   const r = sanitizeStrokes(raw, {

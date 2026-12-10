@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  countMasterStroke,
   expandMasterStroke,
   findMaster,
   findStyle,
@@ -483,6 +484,8 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
       else if (emitted >= maxStrokes) truncated++;
       else {
         emitted++;
+        // Only a painted stroke uses up its brush's per-call allowance.
+        if (master) countMasterStroke(master, raw, brushCounts);
         return strokes;
       }
       return [];
