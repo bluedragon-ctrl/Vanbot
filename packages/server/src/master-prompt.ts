@@ -15,32 +15,34 @@ export const masterStrokesPerStep = (c: ServerConfig, m: Master) => Math.min(m.m
 
 const point = (description: string) => ({ type: "array", description, items: { type: "number" }, minItems: 2, maxItems: 2 });
 
-/** The master stroke's JSON schema (brush and tone by name). */
+/** Ids of the master's brushes that turn with `angle`, or that can go `dry`. */
+const turning = (m: Master) => m.brushes.filter((b) => b.angle).map((b) => b.id);
+const drying = (m: Master) => m.brushes.filter((b) => b.dryLoad !== undefined).map((b) => b.id);
+const list = (ids: string[]) => ids.map((id) => `\`${id}\``).join(", ");
+
+/** The master stroke's JSON schema (brush and tone by name); `angle`, `dry` and `wet` only where the master has them. */
 export function masterStrokeSchema(m: Master) {
-  return {
-    type: "object",
-    properties: {
-      brush: { type: "string", enum: m.brushes.map((b) => b.id), description: "Which brush; see the guide." },
-      tone: { type: "string", enum: m.tones.map((t) => t.id), description: "Which ink tone or colour; see the guide." },
-      width: { type: "number", description: "Brush size in px, within the brush's range." },
-      widthEnd: { type: "number", description: "Width at the end of the stroke (taper: pressed start, lifted end)." },
-      start: point("[x, y] where the brush touches down"),
-      segments: {
-        type: "array",
-        maxItems: MAX_SEGMENTS,
-        description: "The path as cubic Bézier segments from the previous point; omit c1/c2 for a straight line. Omit for a single press (dot, petal, seal).",
-        items: {
-          type: "object",
-          properties: { c1: point("First control point [x, y]"), c2: point("Second control point [x, y]"), end: point("End point [x, y]") },
-          required: ["end"],
-        },
+  const properties: Record<string, unknown> = {
+    brush: { type: "string", enum: m.brushes.map((b) => b.id), description: "Which brush; see the guide." },
+    tone: { type: "string", enum: m.tones.map((t) => t.id), description: "Which tone or colour; see the guide." },
+    width: { type: "number", description: "Brush size in px, within the brush's range." },
+    widthEnd: { type: "number", description: "Width at the end of the stroke (taper: pressed start, lifted end)." },
+    start: point("[x, y] where the brush touches down"),
+    segments: {
+      type: "array",
+      maxItems: MAX_SEGMENTS,
+      description: "The path as cubic Bézier segments from the previous point; omit c1/c2 for a straight line. Omit for a single press (a dot or a stamp).",
+      items: {
+        type: "object",
+        properties: { c1: point("First control point [x, y]"), c2: point("Second control point [x, y]"), end: point("End point [x, y]") },
+        required: ["end"],
       },
-      angle: { type: "number", description: "Side brush only: rotation of the broad side in degrees, clockwise (0 = horizontal)." },
-      dry: { type: "boolean", description: "A nearly dry brush: the stroke breaks into dry streaks (flying white)." },
-      wet: { type: "boolean", description: "Bleeds into the goat-hair washes painted earlier in this same call." },
     },
-    required: ["brush", "tone", "width", "start"],
   };
+  if (turning(m).length) properties.angle = { type: "number", description: `${turning(m).join(", ")} only: rotation of the broad side in degrees, clockwise (0 = horizontal).` };
+  if (drying(m).length && m.dryNote) properties.dry = { type: "boolean", description: `${drying(m).join(", ")} only: ${m.dryNote}.` };
+  if (m.wetNote) properties.wet = { type: "boolean", description: `${m.wetNote[0].toUpperCase()}${m.wetNote.slice(1)}.` };
+  return { type: "object", properties, required: ["brush", "tone", "width", "start"] };
 }
 
 export function buildMasterPaintTool(c: ServerConfig, m: Master): Anthropic.Tool {
@@ -106,16 +108,19 @@ ${brushes}
 Tones:
 ${tones}`);
 
+  const extraFields = [
+    turning(m).length ? `\n- \`angle\`: ${list(turning(m))} only, the rotation of the broad side in degrees, clockwise (0 = horizontal broad side).` : "",
+    drying(m).length && m.dryNote ? `\n- \`dry\`: optional \`true\`, ${list(drying(m))} only: ${m.dryNote}.` : "",
+    m.wetNote ? `\n- \`wet\`: optional \`true\`: ${m.wetNote}.` : "",
+  ].join("");
+
   sections.push(`# Stroke format
 
 - \`brush\`, \`tone\`: by id, from the lists above (required).
 - \`width\`: px, within the brush's range (required).
 - \`widthEnd\`: optional; the width changes linearly from \`width\` to \`widthEnd\` (pressed start, lifted end).
 - \`start\`: [x, y] where the brush touches down (required).
-- \`segments\`: the path, cubic Bézier segments, each from the previous point to \`end\`: { "c1": [x, y], "c2": [x, y], "end": [x, y] }. Omit c1 and c2 for a straight line. Omit \`segments\` for a single press at \`start\` (a dot, a petal, a moss dot, the seal).
-- \`angle\`: side brush only, the rotation of its broad side in degrees, clockwise (0 = horizontal broad side).
-- \`dry\`: optional \`true\`: a nearly dry brush, the stroke breaks into dry streaks.
-- \`wet\`: optional \`true\`: bleeds softly into goat-hair washes laid earlier in the same call.
+- \`segments\`: the path, cubic Bézier segments, each from the previous point to \`end\`: { "c1": [x, y], "c2": [x, y], "end": [x, y] }. Omit c1 and c2 for a straight line. Omit \`segments\` for a single press at \`start\` (a dot${m.brushes.some((b) => b.stamp) ? " or a stamp" : ""}).${extraFields}
 
 The tip is pressed along the path, so a stroke covers the path plus half its width around it. Keep control points reasonably close to the segment.`);
 
@@ -129,8 +134,8 @@ A sheet takes ${steps} steps, one \`paint\` call each, at most ${perStep} stroke
 
 ${m.phases.map((p, i) => `${i + 1}. ${p.name}.`).join("\n")}
 
-- A stroke is final. There is no eraser and no covering paint: ink on this paper cannot be taken back. Before each step, look at the sheet and decide what it still needs; if a stroke went wrong, answer it with the strokes that follow (balance it, make it part of the rhythm), never by painting over it.
-- Each step's text names its phase and what to review.${c.PLAN_FIELD ? "\n- Fill the `plan` field first, briefly: in step 1 the whole sheet (where the subject enters and moves, what stays empty, the tones) and what this step paints, with rough coordinates; later the review, then what this step adds." : ""}
+- A stroke is final. ${m.finality} Before each step, look at the sheet and decide what it still needs; if a stroke went wrong, answer it with the strokes that follow (balance it, make it part of the rhythm), never by painting over it.
+- Each step's text names its phase and what to review.${c.PLAN_FIELD ? "\n- Fill the `plan` field first, briefly: in step 1 the whole sheet (where the subject sits and moves, what stays empty, the tones) and what this step paints, with rough coordinates; later the review, then what this step adds." : ""}
 - Set \`done: true\` in the last step. Done counts from step ${Math.min(m.minSteps, steps)} on.`);
 
   return sections.join("\n\n");

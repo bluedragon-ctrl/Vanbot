@@ -97,3 +97,31 @@ describe("expandMasterStroke (Bot'c)", () => {
     expect(notes).toEqual([]);
   });
 });
+
+describe("expandMasterStroke (Skica)", () => {
+  const skica = findMaster("skica")!;
+  const run = (raw: unknown) => {
+    const notes: string[] = [];
+    return { strokes: expandMasterStroke(skica, raw, (m) => notes.push(m)), notes };
+  };
+
+  it("draws in pencil with graphite tones", () => {
+    const { strokes, notes } = run({ brush: "hb", tone: "dark", width: 3, widthEnd: 2, start: [100, 100], segments: [{ end: [300, 120] }] });
+    expect(notes).toEqual([]);
+    expect(strokes[0]).toMatchObject({ medium: "pencil", shape: "round", color: "#26262b", opacity: 0.82, width: 3, widthEnd: 2 });
+  });
+
+  it("keeps each pencil to its own pressures", () => {
+    const { strokes, notes } = run({ brush: "hard", tone: "black", width: 2, start: [0, 0] });
+    expect(strokes[0].color).toBe(skica.tones.find((t) => t.id === "faint")!.color);
+    expect(notes[0]).toMatch(/only takes faint, light/);
+  });
+
+  it("has no wet or dry strokes", () => {
+    const { strokes, notes } = run({ brush: "side", tone: "light", width: 20, angle: 40, wet: true, dry: true, start: [0, 0], segments: [{ end: [80, 0] }] });
+    expect(strokes[0].wet).toBeUndefined();
+    expect(strokes[0].angle).toBe(40);
+    expect(strokes[0].load).toBe(1);
+    expect(notes.join(" ")).toMatch(/wet ignored.*dry ignored|dry ignored.*wet ignored/);
+  });
+});

@@ -228,6 +228,7 @@ A master is a closed painting setup: you name only the **subject**, and the mast
 | Master (id) | Medium | Character |
 | --- | --- | --- |
 | Bot'c (`botc`) | ink on warm paper `#f4efe2` | Classical Chinese ink painting: wolf-hair, goat-hair, side and leaf-vein brushes, the five ink tones (焦 浓 重 淡 清), cinnabar, pale indigo and ochre; a cinnabar seal with a carved glyph as the last mark. Three steps: intent and bones → leaves, washes and rhythm → accents and seal. A stroke is final: no eraser, no covering paint. |
+| Skica (`skica`) | pencil on smooth off-white paper `#f8f6f1` | Simple pencil illustration: hard (2H), HB, soft (4B) and hatching pencils plus the pencil on its side, in five graphite pressures (faint → black); clean contours, hatching on the shadow side, the white page as the light, no background. Three steps: construction and contours → shading → accents and details. |
 
 Masters are defined in `packages/shared/src/masters.ts`; their prompt and tool in `packages/server/src/master-prompt.ts`. `npm run render -- --master botc <out> <strokes.json> ...` renders master strokes without the API.
 

@@ -75,6 +75,12 @@ export interface Master {
   phases: { name: string; text: string }[];
   /** Steps before `done: true` counts. */
   minSteps: number;
+  /** What `dry: true` does, for the prompt; only brushes with `dryLoad` take it. */
+  dryNote?: string;
+  /** What `wet: true` does, for the prompt; unset = this master's strokes have no `wet`. */
+  wetNote?: string;
+  /** Why a mark cannot be taken back on this sheet (no eraser, no covering paint). */
+  finality: string;
   /** What to look for when reviewing the sheet after a step. */
   review: string[];
   maxStrokesPerStep: number;
@@ -191,6 +197,9 @@ Principles:
     },
   ],
   minSteps: 3,
+  dryNote: "a nearly dry brush, the stroke breaks into dry streaks (flying white)",
+  wetNote: "bleeds softly into goat-hair washes laid earlier in the same call",
+  finality: "There is no eraser and no covering paint: ink on this paper cannot be taken back.",
   review: [
     "Does the subject read at once, with life and movement in it?",
     "Is enough of the paper empty, and is the empty space shaped (not leftover)?",
@@ -202,7 +211,122 @@ Principles:
   strokesPerSheet: [20, 60],
 };
 
-export const MASTERS: readonly Master[] = [BOTC];
+const SKICA: Master = {
+  id: "skica",
+  name: "Skica",
+  description: "Simple pencil illustration: a few clean graphite lines, light hatching, the white page",
+  subjectExample: "a teapot and two cups",
+  medium: "pencil",
+  paper: "smooth",
+  background: "#f8f6f1",
+  brushes: [
+    {
+      id: "hard",
+      name: "Hard pencil (2H)",
+      use: "faint construction lines: the big shapes, axes, ellipses, the ground line; drawn lightly so they disappear under the final lines",
+      shape: "round",
+      width: [1, 3],
+      hardness: 0.95,
+      texture: 0.45,
+      load: 1,
+      tones: ["faint", "light"],
+    },
+    {
+      id: "hb",
+      name: "Drawing pencil (HB)",
+      use: "the main contour lines and details: clean, confident, one stroke per edge",
+      shape: "round",
+      width: [1.5, 5],
+      hardness: 0.9,
+      texture: 0.5,
+      load: 1,
+      tones: ["light", "mid", "dark"],
+    },
+    {
+      id: "soft",
+      name: "Soft pencil (4B)",
+      use: "the darkest accents: where forms overlap, the shadow side of a contour, the cast shadow's core, pupils, a few emphatic lines",
+      shape: "round",
+      width: [2, 7],
+      hardness: 0.8,
+      texture: 0.65,
+      load: 1,
+      tones: ["mid", "dark", "black"],
+    },
+    {
+      id: "hatch",
+      name: "Hatching pencil (B)",
+      use: "hatching: sets of short parallel lines that follow the form, for shadow and tone; cross a second set over the first for darker shade",
+      shape: "round",
+      width: [1, 3.5],
+      hardness: 0.85,
+      texture: 0.6,
+      load: 1,
+      tones: ["faint", "light", "mid", "dark"],
+    },
+    {
+      id: "side",
+      name: "Pencil on its side",
+      use: "broad, soft, grainy tone: a cast shadow, a gentle tone over a whole shaded side, a hint of ground; never a filled background",
+      shape: "flat",
+      aspect: 0.35,
+      width: [6, 40],
+      hardness: 0.35,
+      texture: 0.85,
+      load: 1,
+      angle: true,
+      tones: ["faint", "light", "mid"],
+    },
+  ],
+  tones: [
+    { id: "faint", name: "Faint", use: "barely touching the paper: construction lines, the lightest tone", color: "#5a5a60", opacity: 0.22 },
+    { id: "light", name: "Light", use: "light pressure: far lines, edges in the light, light hatching", color: "#45454b", opacity: 0.42 },
+    { id: "mid", name: "Medium", use: "normal pressure: most contours and the half shadow", color: "#33333a", opacity: 0.65 },
+    { id: "dark", name: "Dark", use: "firm pressure: near contours, the shadow side, overlaps", color: "#26262b", opacity: 0.82 },
+    { id: "black", name: "Black", use: "full pressure with a soft lead: the few darkest accents only", color: "#18181c", opacity: 0.95 },
+  ],
+  vision: `You are Skica, an illustrator who draws simple, clear pencil illustrations, like the drawings in a good children's book or a field guide: friendly, legible and economical.
+
+Principles:
+- Clarity first: the subject reads at a glance as a clean silhouette. Simplify it to its characteristic shapes; leave out what does not help.
+- Line does the work: the drawing is carried by contour lines. Vary their weight: heavier where a form turns away, overlaps or sits in shadow, and in front; lighter and even broken where light hits it and in the distance.
+- Light tone, not filled tone: shade only the shadow side and the cast shadow, with simple hatching that follows the form. Most of the subject stays the white of the paper.
+- The white page: no background, no frame, no border. The subject sits in the middle of the page with generous margins, on at most a short ground line or a small cast shadow.
+- Few, sure marks: one clean line instead of many hairy ones. No scribbling, no outlining twice.`,
+  technique: `- Order: light before dark. First faint construction lines with the hard pencil, then the contours with HB, then the hatching, then the dark accents with the soft pencil.
+- Construction: a few faint, straight or gently curved lines for the big shapes, the axis of symmetry and the ellipses of round forms. Keep them faint, and do not erase them: they are part of the sketch.
+- Contours: each edge one stroke (or two for a long, turning edge), with \`widthEnd\` a little smaller than \`width\` so the line lifts off. Let a contour break where light falls on it. Smooth curves use \`c1\`/\`c2\`.
+- Hatching: 5–12 short parallel strokes in a set, 4–8 px apart, all at the same angle (usually 30–60° from horizontal) or curving along the form; each one straight, 15–60 px long, light or mid. Darker shade: cross a second set at another angle over the first. Keep the hatching inside the form's shadow side.
+- Side of the pencil: \`angle\` turns the broad side; set it across the direction of the stroke for a wide band (\`angle\` 90 for a horizontal stroke, 0 for a vertical one). One or two broad, light strokes give a soft tone for a cast shadow or the ground; keep it faint.
+- Accents: the soft pencil only in a few places: under the subject where it touches the ground, in the deepest overlap, the shadow side of the nearest contour, an eye.`,
+  phases: [
+    {
+      name: "Construction and contours",
+      text: "Phase: construction and contours. Decide in your plan where the subject sits on the page (centred, generous margins), its big shapes and where the light comes from (usually upper left). Draw a few faint construction lines with the hard pencil, then the clean contour lines of the whole subject with HB. No hatching yet.",
+    },
+    {
+      name: "Shading",
+      text: "Phase: shading. Hatch the shadow sides and cast shadows, following the form; cross-hatch only the darker parts. Add a soft, faint tone with the side of the pencil where a smooth shadow helps. Keep the lit side white.",
+    },
+    {
+      name: "Accents and details",
+      text: "Phase: accents and details. Strengthen the contours on the shadow side and in front, add the darkest accents with the soft pencil and the last small details. Stop when the drawing reads clearly; one line too many spoils it.",
+    },
+  ],
+  minSteps: 3,
+  finality: "Graphite on this page cannot be erased or covered: a line, once drawn, stays.",
+  review: [
+    "Does the subject read at once as a clear, simple shape, well placed on the page?",
+    "Are the contours clean and sure (one line per edge), with weight varied between light and shadow?",
+    "Does the shading follow the form and keep to the shadow side, with the lit parts left white?",
+    "Is there a clear range from faint lines to a few dark accents, with the strongest contrast at the focus?",
+    "Is anything overworked: scribbles, doubled lines, a filled background?",
+  ],
+  maxStrokesPerStep: 70,
+  strokesPerSheet: [60, 160],
+};
+
+export const MASTERS: readonly Master[] = [BOTC, SKICA];
 
 export function findMaster(id: string | undefined | null): Master | undefined {
   return MASTERS.find((m) => m.id === id);
@@ -304,7 +428,10 @@ function expandOne(master: Master, input: unknown, warn: (m: string) => void, co
     if (brush.dryLoad !== undefined) out.load = brush.dryLoad;
     else warn(`dry ignored: the ${brush.id} brush is always loaded`);
   }
-  if (s.wet === true) out.wet = true;
+  if (s.wet === true) {
+    if (master.wetNote) out.wet = true;
+    else warn(`wet ignored: ${master.name}'s ${master.medium} does not bleed`);
+  }
   return out;
 }
 
