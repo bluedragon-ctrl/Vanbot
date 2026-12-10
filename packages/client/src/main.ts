@@ -31,6 +31,7 @@ import {
 import { showArtistInfo, showMasterInfo } from "./artist-info.js";
 import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./canvas.js";
 import { DEFAULT_CONFIG } from "./config.js";
+import { initNotesView, rememberOpen, renderPlanBody, renderTimeline, techToggle, type TimelineEntry } from "./notes-view.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration, type DrawSpeed } from "./speed.js";
 import { parseStrokeFile, type InstructionRecord, type StrokeLogFile } from "./stroke-file.js";
 
@@ -225,42 +226,63 @@ function repaintSource(): string[] {
 
 /** Open/closed state of each instruction's notes the person toggled; untoggled, only the latest is open. */
 const notesOpen = new WeakMap<InstructionRecord, boolean>();
+/** Open/closed state of the steps and sections inside each instruction's notes, by key. */
+const stepsOpen = new WeakMap<InstructionRecord, Map<string, boolean>>();
 /** The scratch canvas with each instruction's draft (DRAFT_STEP); kept for this session only, not saved. */
 const draftCanvases = new WeakMap<InstructionRecord, HTMLCanvasElement>();
+/** The step an instruction is painting now (0 = the study), and whether Claude has started painting it. */
+const progress = new WeakMap<InstructionRecord, { step: number; painting: boolean }>();
 
-/** Claude's plan and review for each step of one instruction, collapsible. */
+/** Claude's plan and review for each step of one instruction, as a collapsible timeline. */
 function renderNotes(rec: InstructionRecord, latest: boolean): HTMLElement {
   const plans = rec.plans ?? [];
+  const active = progress.get(rec);
   const details = document.createElement("details");
   details.className = "notes";
-  details.open = notesOpen.get(rec) ?? latest;
-  details.addEventListener("toggle", () => notesOpen.set(rec, details.open));
+  rememberOpen(details, notesOpen, rec, latest);
   const summary = document.createElement("summary");
   const realPlans = plans.filter((p) => p.step >= 1).length;
-  summary.textContent = `Painter's notes${realPlans > 1 ? ` · ${realPlans} steps` : ""}`;
+  const title = document.createElement("span");
+  title.textContent = `Painter's notes${realPlans > 1 ? ` · ${realPlans} steps` : ""}`;
+  summary.append(title, techToggle());
   details.append(summary);
+  let open = stepsOpen.get(rec);
+  if (!open) stepsOpen.set(rec, (open = new Map()));
+
   const draft = draftCanvases.get(rec);
-  if (draft) {
-    const figure = document.createElement("figure");
-    figure.className = "draft";
-    const caption = document.createElement("figcaption");
-    caption.className = "step";
-    caption.textContent = "Study · thrown away";
-    figure.append(caption, draft);
-    details.append(figure);
+  const stepNumbers = new Set(plans.map((p) => p.step));
+  if (draft) stepNumbers.add(0);
+  if (active) stepNumbers.add(active.step);
+  const steps = [...stepNumbers].sort((a, b) => a - b);
+
+  // One finished step with a plain plan: no timeline needed.
+  if (steps.length === 1 && steps[0] === 1 && !active && rec.steps.length <= 1) {
+    details.append(renderPlanBody(plans.map((p) => p.text).join("\n"), "plan", open, "s1"));
+    return details;
   }
-  const multi = rec.steps.length > 1 || plans.some((p) => p.step !== 1);
-  for (const p of plans) {
-    const para = document.createElement("p");
-    if (multi) {
-      const label = document.createElement("span");
-      label.className = "step";
-      label.textContent = p.step === 0 ? "Study" : p.step === 1 ? "Plan" : `Step ${p.step} · review`;
-      para.append(label);
+  const entries: TimelineEntry[] = steps.map((n) => {
+    const text = plans.filter((p) => p.step === n).map((p) => p.text).join("\n") || undefined;
+    let extra: HTMLElement | undefined;
+    if (n === 0 && draft) {
+      const figure = document.createElement("figure");
+      figure.className = "draft";
+      const caption = document.createElement("figcaption");
+      caption.className = "step";
+      caption.textContent = "Study · thrown away";
+      figure.append(caption, draft);
+      extra = figure;
     }
-    para.append(p.text);
-    details.append(para);
-  }
+    return {
+      key: `s${n}`,
+      label: n === 0 ? "Study" : `Step ${n}`,
+      text,
+      fallback: n === 0 ? "study" : "plan",
+      state: active?.step === n ? (active.painting ? "painting" : "planning") : "done",
+      extra,
+      open: latest && n === steps.at(-1),
+    };
+  });
+  details.append(renderTimeline(entries, open));
   return details;
 }
 
@@ -284,7 +306,7 @@ function renderMessages() {
     meta.textContent = `${n} stroke${n === 1 ? "" : "s"}${rec.steps.length > 1 ? ` · ${rec.steps.length} steps` : ""}`;
     div.append(meta);
     messagesEl.append(div);
-    if (rec.plans?.length || draftCanvases.has(rec)) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
+    if (rec.plans?.length || draftCanvases.has(rec) || progress.has(rec)) messagesEl.append(renderNotes(rec, rec === history.at(-1)));
   }
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
@@ -658,6 +680,8 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
     }
     for (let step = 1; step <= maxSteps; step++) {
       setStatus(`${label}Painting… step ${step}/${maxSteps} · ${total} strokes`);
+      progress.set(record, { step, painting: false });
+      renderMessages();
       const image = canvasToBase64Png(canvas, config.gridOverlay);
       if (transcriptBytes + image.length > MAX_TRANSCRIPT_BYTES) {
         // Too big to send again: continue in a fresh conversation.
@@ -687,8 +711,14 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
         if (!stroke || received >= config.maxStrokesPerStep) return;
         received++;
         queue.push(stroke);
+        const now = progress.get(record);
+        if (now && !now.painting) {
+          now.painting = true;
+          renderMessages();
+        }
       }, (plan) => {
         (record.plans ??= []).push({ step, text: plan });
+        progress.set(record, { step, painting: true });
         renderMessages();
       }).finally(() => queue.close());
       const stepStrokes: SanitizedStroke[] = [];
@@ -723,8 +753,10 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
     if ((err as Error).name === "AbortError" || signal.aborted) stopped = true;
     else error = (err as Error).message;
   }
+  progress.delete(record);
   // Nothing was painted: drop the instruction again.
   if (total === 0 && (error || stopped)) history.pop();
+  renderMessages();
   reportRuns({
     runIds: [runId],
     action: "end",
@@ -752,6 +784,7 @@ async function paintDraft(
   const scratchCtx = get2d(scratch);
   scratchCtx.drawImage(canvas, 0, 0);
   draftCanvases.set(record, scratch);
+  progress.set(record, { step: 0, painting: false });
   renderMessages();
   const image = canvasToBase64Png(canvas, config.gridOverlay);
   let n = 0;
@@ -780,10 +813,16 @@ async function paintDraft(
         // No animation: the study is drawn as it arrives, in the notes.
         renderer.renderStroke(scratchCtx, stroke);
         n++;
+        const now = progress.get(record);
+        if (now && !now.painting) {
+          now.painting = true;
+          renderMessages();
+        }
         setStatus(`${label}Painting a study… · ${n} strokes`);
       },
       (plan) => {
         (record.plans ??= []).push({ step: 0, text: plan });
+        progress.set(record, { step: 0, painting: true });
         renderMessages();
       },
     );
@@ -1163,6 +1202,7 @@ paperSelect.addEventListener("change", () => {
 });
 
 // ---- startup ----
+initNotesView();
 async function init() {
   try {
     config = { ...DEFAULT_CONFIG, ...(await api<Partial<PublicConfig>>("/api/config")) };
