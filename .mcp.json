@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "vanbot": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/packages/server/dist/mcp/index.js"]
+    }
+  }
+}
