@@ -161,7 +161,7 @@ export class Studio {
 
   /** Most steps an instruction (or a master's sheet) gets. */
   get maxSteps(): number {
-    return this.master ? masterSteps(this.master) : this.c.MAX_STEPS_PER_INSTRUCTION;
+    return this.master ? masterSteps(this.master, this.c.MAX_STEPS_PER_INSTRUCTION) : this.c.MAX_STEPS_PER_INSTRUCTION;
   }
 
   /** Most strokes one paint call keeps. */

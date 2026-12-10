@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { findMaster, MASTERS } from "@vanbot/shared";
 import { buildMessages, withoutRemark } from "./claude.js";
 import { config, type ServerConfig } from "./config.js";
-import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, DEFAULT_CORRECTION, masterVoice, REVIEW_RULES } from "./master-prompt.js";
+import { buildMasterDraftText, buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, DEFAULT_CORRECTION, masterVoice, REVIEW_RULES } from "./master-prompt.js";
 
 const botc = findMaster("botc")!;
 const cfg = (over: Partial<ServerConfig> = {}): ServerConfig => ({ ...config, PLAN_FIELD: true, MASTER_VOICE: "off", ...over });
 const props = (c: ServerConfig) => Object.keys((buildMasterPaintTool(c, botc, c.MASTER_VOICE).input_schema as { properties: object }).properties);
 const step2 = (voice: ServerConfig["MASTER_VOICE"]) =>
-  buildMasterStepText(botc, { subject: "plum", step: 2, totalStrokesSoFar: 10, planField: true, voice, afterOwnCall: true });
+  buildMasterStepText(botc, { subject: "plum", step: 2, maxSteps: 3, totalStrokesSoFar: 10, planField: true, voice, afterOwnCall: true });
 
 describe("MASTER_VOICE", () => {
   it("every master has a voice with an example review", () => {
@@ -23,7 +23,7 @@ describe("MASTER_VOICE", () => {
     expect(buildMasterSystemPrompt(c, botc, { toolForced: true, voice: "off" })).toBe(buildMasterSystemPrompt(c, botc, { toolForced: true }));
     expect(buildMasterSystemPrompt(c, botc, { toolForced: true })).not.toContain("Your voice");
     expect(props(c)).toEqual(["plan", "strokes", "done"]);
-    expect(step2("off")).toBe(buildMasterStepText(botc, { subject: "plum", step: 2, totalStrokesSoFar: 10, planField: true, afterOwnCall: true }));
+    expect(step2("off")).toBe(buildMasterStepText(botc, { subject: "plum", step: 2, maxSteps: 3, totalStrokesSoFar: 10, planField: true, afterOwnCall: true }));
   });
 
   it("remark adds a field after the strokes and leaves the plan's instructions alone", () => {
@@ -95,10 +95,56 @@ describe("master prompt", () => {
     expect(s2).toContain("Does the sheet still follow your plan from step 1?");
     expect(s2).toContain("Answer only the questions where something is wrong.");
     expect(s2).not.toContain("What one thing is still missing");
-    const last = buildMasterStepText(botc, { subject: "plum", step: 3, totalStrokesSoFar: 30, planField: true, afterOwnCall: true });
+    const last = buildMasterStepText(botc, { subject: "plum", step: 3, maxSteps: 3, totalStrokesSoFar: 30, planField: true, afterOwnCall: true });
     expect(last).toContain("What one thing is still missing");
-    const noPlan = buildMasterStepText(botc, { subject: "plum", step: 2, totalStrokesSoFar: 10, planField: false, afterOwnCall: true });
+    const noPlan = buildMasterStepText(botc, { subject: "plum", step: 2, maxSteps: 3, totalStrokesSoFar: 10, planField: false, afterOwnCall: true });
     expect(noPlan).not.toContain("your plan from step 1");
+  });
+
+  it("MAX_STEPS_PER_INSTRUCTION adds optional finishing steps after the phases", () => {
+    const at = (step: number, maxSteps: number) => buildMasterStepText(botc, { subject: "plum", step, maxSteps, totalStrokesSoFar: 30, planField: true, afterOwnCall: true });
+    // No more steps than phases: as before.
+    expect(at(3, 3)).toContain("Step 3 of 3.");
+    expect(at(3, 3)).toContain("This is the last step");
+    expect(at(3, 1)).toBe(at(3, 3));
+    // Five steps: the last phase may end the sheet, or go on to finishing steps.
+    const last = at(3, 5);
+    expect(last).toContain("Step 3 of at most 5.");
+    expect(last).toContain(botc.phases[2].text);
+    expect(last).toContain("up to 2 more finishing steps");
+    expect(last).not.toContain("This is the last step");
+    const finishing = at(4, 5);
+    expect(finishing).toContain("Finishing step: all 3 phases are done");
+    expect(finishing).toContain("up to 1 more finishing step.");
+    expect(at(5, 5)).toContain("This is the last step");
+    expect(at(2, 5)).not.toContain("finishing step");
+
+    const system = buildMasterSystemPrompt(cfg({ MAX_STEPS_PER_INSTRUCTION: 5 }), botc, { toolForced: true });
+    expect(system).toContain("A sheet takes 3 steps, one per phase, and up to 2 more finishing steps after them");
+    expect(buildMasterSystemPrompt(cfg({ MAX_STEPS_PER_INSTRUCTION: 3 }), botc, { toolForced: true })).not.toContain("finishing step");
+  });
+
+  it("masters paint a study first with DRAFT_STEP", () => {
+    const png = "iVBORw0KGgo=";
+    const c = cfg({ DRAFT_STEP: true, MAX_STEPS_PER_INSTRUCTION: 3 });
+    expect(buildMasterSystemPrompt(c, botc, { toolForced: true })).toContain("quick study");
+    expect(buildMasterSystemPrompt(cfg({ DRAFT_STEP: false }), botc, { toolForced: true })).not.toContain("quick study");
+
+    const draft = buildMessages({ instruction: "plum", style: "botc", step: 1, imageBase64: png, totalStrokesSoFar: 0, transcript: [], draft: true } as never, c, botc);
+    const draftText = JSON.stringify(draft);
+    expect(draftText).toContain(JSON.stringify(buildMasterDraftText(botc, { subject: "plum", maxStrokes: c.DRAFT_MAX_STROKES, planField: true })).slice(1, -1));
+    expect(draftText).not.toContain("Previous instructions");
+
+    const turn = [{ type: "tool_use", id: "t1", name: "paint", input: { plan: "p", strokes: [], done: false } }];
+    const step1 = buildMessages(
+      { instruction: "plum", style: "botc", step: 1, imageBase64: png, totalStrokesSoFar: 0, transcript: [{ assistant: turn, image: png, strokes: 5, cutOff: false, draft: true, draftImage: png }] } as never,
+      c,
+      botc,
+    );
+    const after = JSON.stringify(step1[2]);
+    expect(after).toContain("scratch copy of the sheet");
+    expect(after).toContain("Now paint for real. Step 1 of 3");
+    expect(after).toContain("Study: ...");
   });
 
   it("the stroke schema does not push a taper", () => {

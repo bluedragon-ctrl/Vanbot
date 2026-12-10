@@ -433,9 +433,9 @@ export function buildDraftText(args: { instruction: string; maxStrokes: number; 
  * The text in the tool result that shows Claude its draft (the image before
  * it); step 1's text (afterDraft) follows it.
  */
-export function buildAfterDraftText(args: { cutOff?: boolean; warnings?: string[] }): string {
+export function buildAfterDraftText(args: { cutOff?: boolean; warnings?: string[]; /** "sheet" for a master. */ surface?: string }): string {
   const lines = [
-    "The image above is your study, painted on a scratch copy of the canvas. It is now thrown away.",
+    `The image above is your study, painted on a scratch copy of the ${args.surface ?? "canvas"}. It is now thrown away.`,
     "Look at it as a critic before you paint for real: which marks read as you intended and which do not (how wide, soft, opaque, textured and dense the strokes came out compared with what you expected), and whether the composition, sizes and colours work.",
   ];
   if (args.cutOff) lines.push("Your study was cut off at the output token limit: its last strokes are missing. Use fewer, larger strokes.");
