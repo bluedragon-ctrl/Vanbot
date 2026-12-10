@@ -107,11 +107,13 @@ export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: s
   const paintTool = buildPaintTool(c);
   // One paint tool for artists and masters: a master's strokes name a brush and a tone.
   const strokeSchema = (paintTool.input_schema.properties as { strokes: { items: { properties: Record<string, unknown>; description?: string } } }).strokes.items;
-  const masterStroke = masterStrokeSchema(MASTERS[0]);
+  const masterStrokes = MASTERS.map(masterStrokeSchema);
   for (const key of ["brush", "tone", "dry"] as const) {
-    const prop = { ...(masterStroke.properties[key] as Record<string, unknown>) };
+    const found = masterStrokes.find((s) => s.properties[key])?.properties[key] as Record<string, unknown> | undefined;
+    if (!found) continue;
+    const prop = { ...found };
     if (key !== "dry") prop.enum = [...new Set(MASTERS.flatMap((m) => (key === "brush" ? m.brushes : m.tones).map((x) => x.id)))];
-    prop.description = `Masters only: ${String(prop.description)}`;
+    prop.description = key === "dry" ? `Masters only, brushes that can go dry: ${MASTERS.filter((m) => m.dryNote).map((m) => `${m.name}: ${m.dryNote}`).join("; ")}.` : `Masters only: ${String(prop.description)}`;
     strokeSchema.properties[key] = prop;
   }
   strokeSchema.description = "A brush stroke. When a master paints, a stroke has brush, tone, width, widthEnd, start, segments, angle, dry and wet; the other fields are for artists.";
