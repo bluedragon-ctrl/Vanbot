@@ -87,6 +87,11 @@ const EnvSchema = z.object({
     .transform((v) => (v === "" ? undefined : v)),
   APP_PASSWORD: z.string().default(""),
   PORT: int(8787, 1, 65535),
+  /**
+   * Address the server listens on. Default 127.0.0.1: only this computer can
+   * reach it. Set 0.0.0.0 (or ::) to open it to the network; then set APP_PASSWORD too.
+   */
+  HOST: z.string().trim().default("127.0.0.1").transform((v) => v || "127.0.0.1"),
   /** MCP server (Claude app as the painter): port of the live view; 0 = no live view. */
   MCP_LIVE_PORT: int(8790, 0, 65535),
   /** MCP server: folder for saved paintings, relative to the repo root unless absolute. */

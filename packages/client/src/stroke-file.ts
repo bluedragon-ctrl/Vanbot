@@ -1,4 +1,4 @@
-import type { SanitizedStroke } from "@vanbot/shared";
+import type { Point, SanitizedStroke } from "@vanbot/shared";
 
 /** One user instruction with the strokes of all its steps. */
 export interface InstructionRecord {
@@ -44,21 +44,31 @@ export interface ParsedStrokeFile {
     plans?: StepPlan[];
     remarks?: StepPlan[];
   }[];
+  /** The file is a full VanBot log: it replaces the painting. */
+  log: boolean;
+  /** The log's background colour ("#rrggbb"), if it has a valid one. */
   background?: string;
+  /** The canvas size the log was painted on, if it records a valid one. */
+  canvas?: { width: number; height: number };
 }
+
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const isSize = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 /**
  * Accepts a VanBot stroke log, a plain array of strokes, or `{ strokes: [...] }`.
  * Strokes are returned raw; callers sanitize them.
  */
 export function parseStrokeFile(json: unknown): ParsedStrokeFile {
-  if (Array.isArray(json)) return { instructions: [{ instruction: "", strokes: json, steps: [json] }] };
+  if (Array.isArray(json)) return { log: false, instructions: [{ instruction: "", strokes: json, steps: [json] }] };
   if (json && typeof json === "object") {
     const o = json as Record<string, unknown>;
     if (Array.isArray(o.instructions)) {
-      const canvas = o.canvas as { background?: unknown } | undefined;
+      const canvas = (o.canvas ?? {}) as { width?: unknown; height?: unknown; background?: unknown };
       return {
-        background: typeof canvas?.background === "string" ? canvas.background : undefined,
+        log: true,
+        background: typeof canvas.background === "string" && HEX_COLOR.test(canvas.background) ? canvas.background : undefined,
+        canvas: isSize(canvas.width) && isSize(canvas.height) ? { width: canvas.width, height: canvas.height } : undefined,
         instructions: o.instructions.map((rec) => {
           const r = (rec ?? {}) as {
             instruction?: unknown;
@@ -85,7 +95,7 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
         }),
       };
     }
-    if (Array.isArray(o.strokes)) return { instructions: [{ instruction: "", strokes: o.strokes, steps: [o.strokes] }] };
+    if (Array.isArray(o.strokes)) return { log: false, instructions: [{ instruction: "", strokes: o.strokes, steps: [o.strokes] }] };
   }
   throw new Error("Unrecognized stroke file: expected an array of strokes or a VanBot stroke log");
 }
@@ -100,4 +110,20 @@ function parsePlans(raw: unknown): StepPlan[] | undefined {
       : [];
   });
   return plans.length ? plans : undefined;
+}
+
+/**
+ * Strokes painted on another canvas size, moved onto this one: points scale
+ * per axis, brush widths by the mean of the two factors.
+ */
+export function scaleStrokes(strokes: SanitizedStroke[], sx: number, sy: number): SanitizedStroke[] {
+  const k = Math.sqrt(sx * sy);
+  const p = (q: Point): Point => [q[0] * sx, q[1] * sy];
+  return strokes.map((s) => ({
+    ...s,
+    width: s.width * k,
+    widthEnd: s.widthEnd * k,
+    start: p(s.start),
+    segments: s.segments.map((seg) => ({ ...(seg.c1 ? { c1: p(seg.c1) } : {}), ...(seg.c2 ? { c2: p(seg.c2) } : {}), end: p(seg.end) })),
+  }));
 }

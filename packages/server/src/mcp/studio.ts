@@ -1,5 +1,6 @@
 import { createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
 import {
+  countMasterStroke,
   createBrushRenderer,
   expandMasterStroke,
   masterSteps,
@@ -234,6 +235,8 @@ export class Studio {
       else if (kept >= this.maxStrokes) truncated++;
       else {
         kept++;
+        // Only a painted stroke uses up its brush's per-call allowance.
+        if (master) countMasterStroke(master, r, brushCounts);
         strokes.push(...s);
       }
     }

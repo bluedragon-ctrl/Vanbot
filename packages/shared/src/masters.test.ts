@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { MEDIA, PAPERS, sanitizeStroke } from "@vanbot/paint";
-import { expandMasterStroke, findMaster, MASTERS } from "./masters.js";
+import { countMasterStroke, expandMasterStroke, findMaster, MASTERS } from "./masters.js";
 import { STYLES } from "./styles.js";
 
 const botc = findMaster("botc")!;
 const expand = (raw: unknown, counts = new Map<string, number>()) => {
   const notes: string[] = [];
   const strokes = expandMasterStroke(botc, raw, (m) => notes.push(m), counts);
+  if (strokes.length) countMasterStroke(botc, raw, counts); // as if painted
   return { strokes, notes };
 };
 
@@ -80,6 +81,21 @@ describe("expandMasterStroke (Bot'c)", () => {
     expect(expand({ brush: "seal", tone: "cinnabar", width: 40, start: [100, 900] }, counts).strokes).toEqual([]);
   });
 
+  it("only a painted stroke uses up its brush's per-call allowance", () => {
+    const counts = new Map<string, number>();
+    const seal = { brush: "seal", tone: "cinnabar", width: 40, start: [900, 900] };
+    // Expanded but not painted (e.g. dropped by sanitizing or the stroke limit): not counted.
+    expect(expandMasterStroke(botc, seal, () => {}, counts).length).toBeGreaterThan(0);
+    expect(counts.get("seal")).toBeUndefined();
+    expect(expandMasterStroke(botc, seal, () => {}, counts).length).toBeGreaterThan(0);
+    countMasterStroke(botc, seal, counts);
+    expect(counts.get("seal")).toBe(1);
+    expect(expandMasterStroke(botc, seal, () => {}, counts)).toEqual([]);
+    // Unknown brushes are not counted.
+    countMasterStroke(botc, { brush: "nope" }, counts);
+    expect(counts.has("nope")).toBe(false);
+  });
+
   it("gives strokes that survive sanitizing", () => {
     const raw = [
       { brush: "wolf", tone: "nong", width: 30, widthEnd: 8, start: [40, 980], segments: [{ c1: [120, 880], c2: [160, 820], end: [230, 760] }], dry: true },
@@ -90,7 +106,9 @@ describe("expandMasterStroke (Bot'c)", () => {
     const counts = new Map<string, number>();
     const notes: string[] = [];
     for (const r of raw) {
-      for (const s of expandMasterStroke(botc, r, (m) => notes.push(m), counts)) {
+      const strokes = expandMasterStroke(botc, r, (m) => notes.push(m), counts);
+      countMasterStroke(botc, r, counts);
+      for (const s of strokes) {
         expect(sanitizeStroke(s, { canvasWidth: 1024, canvasHeight: 1024, defaults: { medium: botc.medium, paper: botc.paper } }, (m) => notes.push(m))).not.toBeNull();
       }
     }

@@ -476,15 +476,24 @@ const MASTER_STROKE_KEYS = new Set(["brush", "tone", "width", "widthEnd", "start
  * Turns a master stroke ({ brush, tone, width, start, segments, ... }) into
  * plain strokes for `sanitizeStroke` (one, or a few for a seal): shape,
  * colour, opacity, hardness, texture, load and medium come from the brush and
- * the tone. Width is clamped to the brush's range. `counts` tracks brush use
- * within one call (for `maxPerCall`). Returns [] (with a note) for an
- * unusable stroke.
+ * the tone. Width is clamped to the brush's range. `counts` is the brush use
+ * within this call so far (for `maxPerCall`); it is only read here: once the
+ * stroke is really painted, record it with `countMasterStroke`, so a stroke
+ * dropped later (by sanitizing or the stroke limit) does not use up its
+ * brush. Returns [] (with a note) for an unusable stroke.
  */
 export function expandMasterStroke(master: Master, input: unknown, warn: (m: string) => void, counts: Map<string, number> = new Map()): Stroke[] {
   const one = expandOne(master, input, warn, counts);
   if (!one) return [];
   const brush = master.brushes.find((b) => b.id === (input as { brush?: unknown }).brush);
   return brush?.stamp === "seal" ? [one, ...sealGlyph(one, master.background)] : [one];
+}
+
+/** Record that a master stroke was painted in this call (see `expandMasterStroke`). */
+export function countMasterStroke(master: Master, input: unknown, counts: Map<string, number>): void {
+  const id = (input as { brush?: unknown } | null)?.brush;
+  if (typeof id !== "string" || !master.brushes.some((b) => b.id === id)) return;
+  counts.set(id, (counts.get(id) ?? 0) + 1);
 }
 
 function expandOne(master: Master, input: unknown, warn: (m: string) => void, counts: Map<string, number>): Stroke | null {
@@ -524,8 +533,6 @@ function expandOne(master: Master, input: unknown, warn: (m: string) => void, co
     warn("width must be a number; stroke dropped");
     return null;
   }
-  counts.set(brush.id, used);
-
   const [lo, hi] = brush.width;
   const width = clamp(s.width, lo, hi);
   if (width !== s.width) warn(`width ${fmt(s.width)} outside the ${brush.id} brush's ${lo}–${hi}: clamped to ${fmt(width)}`);

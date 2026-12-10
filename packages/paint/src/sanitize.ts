@@ -230,6 +230,7 @@ export function sanitizeStroke(input: unknown, opts: SanitizeOptions, warn?: San
   // The paper only shows through textured paint; "smooth" is the default.
   const paperIn = s.paper?.trim().toLowerCase();
   const paper = isPaper(paperIn) ? paperIn : opts.defaults?.paper;
+  if (s.paper !== undefined && !isPaper(paperIn)) note(`unknown paper "${s.paper}": painted on ${paper ?? "smooth"}`);
   if (medium !== "digital" && paper && paper !== "smooth") out.paper = paper;
   if (s.seed !== undefined) out.seed = Math.round(clamp(s.seed, -2147483648, 2147483647));
   return out;

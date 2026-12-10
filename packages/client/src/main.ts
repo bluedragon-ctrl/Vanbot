@@ -33,7 +33,7 @@ import { browserCanvasFactory, canvasToBase64Png, downloadBlob, get2d } from "./
 import { DEFAULT_CONFIG } from "./config.js";
 import { initNotesView, rememberOpen, renderPlanBody, renderRemark, renderTimeline, techToggle, type TimelineEntry } from "./notes-view.js";
 import { DEFAULT_DRAW_SPEED, DRAW_SPEEDS, findDrawSpeed, strokeDuration, type DrawSpeed } from "./speed.js";
-import { parseStrokeFile, type InstructionRecord, type StrokeLogFile } from "./stroke-file.js";
+import { parseStrokeFile, scaleStrokes, type InstructionRecord, type ParsedStrokeFile, type StrokeLogFile } from "./stroke-file.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("canvas");
@@ -71,6 +71,12 @@ const paperSelect = $<HTMLSelectElement>("paper");
 const mediaRow = $<HTMLDivElement>("mediaRow");
 
 const MAX_UNDO = 30;
+/**
+ * Most memory the undo entries may take together: each holds the canvas pixels
+ * and the paint-height map (8 bytes per pixel, 8 MB at 1024×1024). The newest
+ * entry is always kept, however big.
+ */
+const MAX_UNDO_BYTES = 256 * 1024 * 1024;
 /**
  * Most bytes of earlier canvas images and replies to send back per step; past
  * it a step starts a fresh conversation (the API takes requests up to 32 MB).
@@ -324,7 +330,9 @@ function pushUndo() {
     background,
     settings: currentSettings(),
   });
-  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  const bytes = (e: (typeof undoStack)[number]) => e.image.data.byteLength + e.surface.data.byteLength;
+  let total = undoStack.reduce((a, e) => a + bytes(e), 0);
+  while (undoStack.length > 1 && (undoStack.length > MAX_UNDO || total > MAX_UNDO_BYTES)) total -= bytes(undoStack.shift()!);
 }
 
 function clearCanvas() {
@@ -665,6 +673,8 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
 
   const maxSteps = master ? masterSteps(master) : config.maxStepsPerInstruction;
   let total = 0;
+  /** Strokes so far as Claude wrote them (a master's seal counts once), for the server's prompts. */
+  let written = 0;
   let usageIn = 0;
   let usageOut = 0;
   let error: string | null = null;
@@ -700,7 +710,7 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
         previousInstructions,
         image,
         step,
-        totalStrokesSoFar: total,
+        totalStrokesSoFar: written,
         transcript,
         style,
         medium: medium || undefined,
@@ -711,12 +721,12 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
 
       // Strokes are drawn while Claude is still writing the next ones.
       const queue = new StrokeQueue();
-      let received = 0;
       const response = paintStep(body, signal, (raw) => {
         // The server already sanitized; sanitize again so the client never trusts input blindly.
         const [stroke] = sanitizeStrokes([raw], { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight, background }).strokes;
-        if (!stroke || received >= config.maxStrokesPerStep) return;
-        received++;
+        // No count limit here: the server enforces the per-step limit on Claude's
+        // strokes, and a master's seal arrives as several strokes that count as one.
+        if (!stroke) return;
         queue.push(stroke);
         const now = progress.get(record);
         if (now && !now.painting) {
@@ -750,9 +760,11 @@ async function runInstruction(instruction: string, signal: AbortSignal, label = 
       const end = answered.value;
       usageIn += end.usage.input;
       usageOut += end.usage.output;
+      const stepWritten = end.strokes ?? stepStrokes.length;
+      written += stepWritten;
       if (end.done) break;
       if (end.turn) {
-        transcript = [...transcript, { image, assistant: end.turn.assistant, strokes: stepStrokes.length, cutOff: end.turn.cutOff, warnings: end.turn.warnings }];
+        transcript = [...transcript, { image, assistant: end.turn.assistant, strokes: stepWritten, cutOff: end.turn.cutOff, warnings: end.turn.warnings }];
         transcriptBytes += image.length + JSON.stringify(end.turn.assistant).length;
       } else {
         transcript = [];
@@ -849,6 +861,26 @@ async function paintDraft(
   }
 }
 
+/**
+ * Run a busy action (painting, loading, replaying): the UI is unlocked again
+ * afterwards even if something unexpected throws.
+ */
+async function whileBusy(action: (signal: AbortSignal) => Promise<void>) {
+  busy = true;
+  abort = new AbortController();
+  try {
+    await action(abort.signal);
+  } catch (err) {
+    console.error(err);
+    setStatus(`Unexpected error: ${(err as Error).message}`, true);
+  } finally {
+    busy = false;
+    abort = null;
+    renderMessages();
+    updateButtons();
+  }
+}
+
 function tokensText(r: { usageIn: number; usageOut: number }) {
   return r.usageIn || r.usageOut ? ` · tokens in ${r.usageIn} / out ${r.usageOut}` : "";
 }
@@ -859,24 +891,25 @@ function tokensText(r: { usageIn: number; usageOut: number }) {
  */
 async function paintInstruction(instruction: string, opts: { undoPushed?: boolean } = {}) {
   if (busy) return;
-  busy = true;
-  abort = new AbortController();
-  const signal = abort.signal;
-  if (!opts.undoPushed) pushUndo();
-  updateButtons();
+  await whileBusy(async (signal) => {
+    if (!opts.undoPushed) pushUndo();
+    updateButtons();
 
-  const r = await runInstruction(instruction, signal);
-  busy = false;
-  abort = null;
+    const r = await runInstruction(instruction, signal);
+    busy = false;
+    if (r.total === 0 && (r.error || r.stopped)) {
+      // Nothing was painted: back to the picture as it was.
+      restoreUndo(undoStack.pop()!);
+      if (r.error) input.value = instruction; // let the user retry easily
+    }
+    renderMessages();
+    updateButtons();
+    showResult(r);
+  });
+}
 
-  if (r.total === 0 && (r.error || r.stopped)) {
-    // Nothing was painted: back to the picture as it was.
-    restoreUndo(undoStack.pop()!);
-    if (r.error) input.value = instruction; // let the user retry easily
-  }
-  renderMessages();
-  updateButtons();
-
+/** The status line after painting an instruction. */
+function showResult(r: RunResult) {
   if (r.error) setStatus(r.total > 0 ? `${r.error} (kept ${r.total} strokes)` : r.error, true);
   else if (r.stopped) setStatus(`Stopped · ${r.total} strokes${tokensText(r)}`);
   else setStatus(`Done · ${r.steps} step${r.steps === 1 ? "" : "s"} · ${r.total} strokes${tokensText(r)}`);
@@ -970,36 +1003,32 @@ buttons.repaint.addEventListener("click", async () => {
       ". Undo brings the last picture back.",
   );
   if (!ok) return;
-  busy = true;
-  abort = new AbortController();
-  const signal = abort.signal;
-  pushUndo();
-  updateButtons();
+  await whileBusy(async (signal) => {
+    pushUndo();
+    updateButtons();
 
-  const sum: RunResult = { total: 0, usageIn: 0, usageOut: 0, steps: 0, error: null, stopped: false };
-  let finished = 0;
-  for (const [i, instruction] of instructions.entries()) {
-    const r = await runInstruction(instruction, signal, `Repainting ${i + 1}/${n} · `);
-    sum.total += r.total;
-    sum.usageIn += r.usageIn;
-    sum.usageOut += r.usageOut;
-    if (r.error || r.stopped) {
-      sum.error = r.error;
-      sum.stopped = r.stopped;
-      break;
+    const sum: RunResult = { total: 0, usageIn: 0, usageOut: 0, steps: 0, error: null, stopped: false };
+    let finished = 0;
+    for (const [i, instruction] of instructions.entries()) {
+      const r = await runInstruction(instruction, signal, `Repainting ${i + 1}/${n} · `);
+      sum.total += r.total;
+      sum.usageIn += r.usageIn;
+      sum.usageOut += r.usageOut;
+      if (r.error || r.stopped) {
+        sum.error = r.error;
+        sum.stopped = r.stopped;
+        break;
+      }
+      finished++;
     }
-    finished++;
-  }
-  busy = false;
-  abort = null;
-  if (sum.total === 0) restoreUndo(undoStack.pop()!); // nothing painted: still the empty new picture
-  renderMessages();
-  updateButtons();
+    busy = false;
+    if (sum.total === 0) restoreUndo(undoStack.pop()!); // nothing painted: still the empty new picture
 
-  const progress = `${finished}/${n} instructions · ${sum.total} strokes${tokensText(sum)}`;
-  if (sum.error) setStatus(`${sum.error} (repainted ${progress})`, true);
-  else if (sum.stopped) setStatus(`Repaint stopped · ${progress}`);
-  else setStatus(`Repainted · ${progress}`);
+    const progress = `${finished}/${n} instructions · ${sum.total} strokes${tokensText(sum)}`;
+    if (sum.error) setStatus(`${sum.error} (repainted ${progress})`, true);
+    else if (sum.stopped) setStatus(`Repaint stopped · ${progress}`);
+    else setStatus(`Repainted · ${progress}`);
+  });
 });
 
 buttons.export.addEventListener("click", () => {
@@ -1024,91 +1053,91 @@ loadFile.addEventListener("change", async () => {
   const file = loadFile.files?.[0];
   loadFile.value = "";
   if (!file || busy) return;
-  let parsed;
+  let parsed: ParsedStrokeFile;
   try {
     parsed = parseStrokeFile(JSON.parse(await file.text()));
   } catch (err) {
     setStatus(`Cannot load ${file.name}: ${(err as Error).message}`, true);
     return;
   }
-  busy = true;
-  abort = new AbortController();
-  const signal = abort.signal;
-  updateButtons();
-  pushUndo();
-  const isLog = parsed.background !== undefined;
-  if (isLog) {
-    // A full log replaces the painting, with its settings (from its first
-    // instruction; old logs that do not record them keep the current ones).
-    history = [];
-    background = parsed.background!;
-    fillBackground(ctx, background);
-    renderer.setSurface(ctx, null);
-    const first = parsed.instructions.find((r) => r.style !== undefined);
-    if (first) applySettings({ style: first.style, medium: first.medium ?? "", paper: first.paper ?? "" });
-  }
-  let total = 0;
-  let dropped = 0;
-  for (const item of parsed.instructions) {
-    const rec: InstructionRecord = {
-      instruction: item.instruction,
-      style: item.style,
-      medium: item.medium,
-      paper: item.paper,
-      steps: [],
-      plans: item.plans,
-      remarks: item.remarks,
-    };
-    history.push(rec);
-    renderMessages();
-    setStatus(`Replaying ${file.name}…`);
-    // Steps are kept: wet-in-wet paint only bleeds within its own step.
-    for (const raw of item.steps) {
-      const res = sanitizeStrokes(raw, { canvasWidth: config.canvasWidth, canvasHeight: config.canvasHeight, background: config.backgroundColor });
-      dropped += res.dropped;
-      rec.steps.push(res.strokes);
-      // Stop skips the animation: the rest is painted at once.
-      const painted = await animateStrokes(res.strokes, signal);
-      renderer.renderStrokes(ctx, res.strokes.slice(painted));
-      total += res.strokes.length;
+  await whileBusy(async (signal) => {
+    updateButtons();
+    pushUndo();
+    if (parsed.log) {
+      // A full log replaces the painting, with its settings (from its first
+      // instruction; old logs that do not record them keep the current ones).
+      history = [];
+      const first = parsed.instructions.find((r) => r.style !== undefined);
+      if (first) applySettings({ style: first.style, medium: first.medium ?? "", paper: first.paper ?? "" });
+      pictureId = newLogId();
+      background = parsed.background ?? paperColor();
+      fillBackground(ctx, background);
+      renderer.setSurface(ctx, null);
     }
-  }
-  busy = false;
-  abort = null;
-  renderMessages();
-  updateButtons();
-  setStatus(`Loaded ${total} strokes from ${file.name}${dropped ? ` · dropped ${dropped} invalid` : ""}`, dropped > 0);
+    // A log painted on another canvas size is scaled to this one.
+    const from = parsed.canvas ?? { width: config.canvasWidth, height: config.canvasHeight };
+    const sx = config.canvasWidth / from.width;
+    const sy = config.canvasHeight / from.height;
+    const scaled = sx !== 1 || sy !== 1;
+    // Eraser strokes paint the background of the canvas they land on.
+    const sanitizeOpts = (width: number, height: number) => ({ canvasWidth: width, canvasHeight: height, background });
+    let total = 0;
+    let dropped = 0;
+    for (const item of parsed.instructions) {
+      const rec: InstructionRecord = {
+        instruction: item.instruction,
+        style: item.style,
+        medium: item.medium,
+        paper: item.paper,
+        steps: [],
+        plans: item.plans,
+        remarks: item.remarks,
+      };
+      history.push(rec);
+      renderMessages();
+      setStatus(`Replaying ${file.name}…`);
+      // Steps are kept: wet-in-wet paint only bleeds within its own step.
+      for (const raw of item.steps) {
+        let res = sanitizeStrokes(raw, sanitizeOpts(from.width, from.height));
+        if (scaled) res = { ...res, strokes: sanitizeStrokes(scaleStrokes(res.strokes, sx, sy), sanitizeOpts(config.canvasWidth, config.canvasHeight)).strokes };
+        dropped += res.dropped;
+        rec.steps.push(res.strokes);
+        // Stop skips the animation: the rest is painted at once.
+        const painted = await animateStrokes(res.strokes, signal);
+        renderer.renderStrokes(ctx, res.strokes.slice(painted));
+        total += res.strokes.length;
+      }
+    }
+    const sizeNote = scaled ? ` · scaled from ${from.width}×${from.height}` : "";
+    setStatus(`Loaded ${total} strokes from ${file.name}${sizeNote}${dropped ? ` · dropped ${dropped} invalid` : ""}`, dropped > 0);
+  });
 });
 
 buttons.replay.addEventListener("click", async () => {
   if (busy || history.length === 0) return;
-  busy = true;
-  abort = new AbortController();
-  const signal = abort.signal;
-  updateButtons();
-  // The canvas is the background plus all strokes in the history, so
-  // repainting them reproduces it. Restore the exact image at the end anyway.
-  const finalImage = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const finalSurface = cloneSurface(renderer.surface(ctx));
-  fillBackground(ctx, background);
-  renderer.setSurface(ctx, null);
-  const total = history.reduce((a, r) => a + r.steps.reduce((b, s) => b + s.length, 0), 0);
-  let done = 0;
-  outer: for (const rec of history) {
-    for (const step of rec.steps) {
-      const base = done;
-      done += await animateStrokes(step, signal, (n) =>
-        setStatus(`Replaying${rec.instruction ? ` "${rec.instruction}"` : ""} · ${base + n}/${total} strokes`),
-      );
-      if (signal.aborted) break outer;
+  await whileBusy(async (signal) => {
+    updateButtons();
+    // The canvas is the background plus all strokes in the history, so
+    // repainting them reproduces it. Restore the exact image at the end anyway.
+    const finalImage = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const finalSurface = cloneSurface(renderer.surface(ctx));
+    fillBackground(ctx, background);
+    renderer.setSurface(ctx, null);
+    const total = history.reduce((a, r) => a + r.steps.reduce((b, s) => b + s.length, 0), 0);
+    let done = 0;
+    outer: for (const rec of history) {
+      for (const step of rec.steps) {
+        const base = done;
+        done += await animateStrokes(step, signal, (n) =>
+          setStatus(`Replaying${rec.instruction ? ` "${rec.instruction}"` : ""} · ${base + n}/${total} strokes`),
+        );
+        if (signal.aborted) break outer;
+      }
     }
-  }
-  ctx.putImageData(finalImage, 0, 0);
-  renderer.setSurface(ctx, finalSurface);
-  busy = false;
-  abort = null;
-  updateButtons();
-  setStatus(signal.aborted ? `Replay stopped at ${done}/${total} strokes` : `Replayed ${total} strokes`);
+    ctx.putImageData(finalImage, 0, 0);
+    renderer.setSurface(ctx, finalSurface);
+    setStatus(signal.aborted ? `Replay stopped at ${done}/${total} strokes` : `Replayed ${total} strokes`);
+  });
 });
 
 // ---- draw speed ----
