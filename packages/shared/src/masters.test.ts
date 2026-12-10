@@ -125,3 +125,32 @@ describe("expandMasterStroke (Skica)", () => {
     expect(notes.join(" ")).toMatch(/wet ignored.*dry ignored|dry ignored.*wet ignored/);
   });
 });
+
+describe("expandMasterStroke (Rys)", () => {
+  const rys = findMaster("rys")!;
+  const run = (raw: unknown) => {
+    const notes: string[] = [];
+    return { strokes: expandMasterStroke(rys, raw, (m) => notes.push(m)), notes };
+  };
+
+  it("rules hard, even pencil lines", () => {
+    const { strokes, notes } = run({ brush: "outline", tone: "dark", width: 3, widthEnd: 3, start: [100, 100], segments: [{ end: [300, 100] }] });
+    expect(notes).toEqual([]);
+    expect(strokes[0]).toMatchObject({ medium: "pencil", shape: "round", hardness: 1, width: 3, widthEnd: 3 });
+  });
+
+  it("keeps construction lines faint and outlines thick", () => {
+    expect(run({ brush: "construct", tone: "dark", width: 1, start: [0, 0] }).notes[0]).toMatch(/only takes faint/);
+    const { strokes, notes } = run({ brush: "outline", tone: "dark", width: 1, start: [0, 0] });
+    expect(strokes[0].width).toBe(2);
+    expect(notes[0]).toMatch(/clamped to 2/);
+  });
+
+  it("has no turning, wet or dry strokes", () => {
+    const { strokes, notes } = run({ brush: "thin", tone: "light", width: 1.2, angle: 30, wet: true, dry: true, start: [0, 0], segments: [{ end: [80, 0] }] });
+    expect(strokes[0].angle).toBeUndefined();
+    expect(strokes[0].wet).toBeUndefined();
+    expect(notes.join(" ")).toMatch(/wet ignored/);
+    expect(notes.join(" ")).toMatch(/dry ignored/);
+  });
+});

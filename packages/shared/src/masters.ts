@@ -326,7 +326,100 @@ Principles:
   strokesPerSheet: [60, 160],
 };
 
-export const MASTERS: readonly Master[] = [BOTC, SKICA];
+const RYS: Master = {
+  id: "rys",
+  name: "Rys",
+  description: "Technical pencil drawing: the subject simplified to basic solids, ruled lines, line types, even hatching",
+  subjectExample: "a bicycle",
+  medium: "pencil",
+  paper: "smooth",
+  background: "#f4f5f1",
+  brushes: [
+    {
+      id: "construct",
+      name: "Construction lead (4H)",
+      use: "very thin, faint construction: the frame, axes, guide lines, the bounding boxes and ellipses of the solids; left visible under the final lines",
+      shape: "round",
+      width: [0.8, 1.8],
+      hardness: 1,
+      texture: 0.25,
+      load: 1,
+      tones: ["faint"],
+    },
+    {
+      id: "thin",
+      name: "Thin lead (2H)",
+      use: "thin lines: hidden edges (dashed), centre lines (dash-dot), dimension and extension lines, arrowheads, section hatching and the line shading of faces",
+      shape: "round",
+      width: [0.8, 2.2],
+      hardness: 1,
+      texture: 0.25,
+      load: 1,
+      tones: ["faint", "light", "mid"],
+    },
+    {
+      id: "outline",
+      name: "Outline lead (HB)",
+      use: "the visible outlines and edges of the solids: thick, dark, even lines of one width",
+      shape: "round",
+      width: [2, 4.5],
+      hardness: 1,
+      texture: 0.3,
+      load: 1,
+      tones: ["mid", "dark"],
+    },
+  ],
+  tones: [
+    { id: "faint", name: "Faint", use: "construction lines", color: "#5c5f66", opacity: 0.25 },
+    { id: "light", name: "Light", use: "dimension, centre and hidden lines, hatching, face shading", color: "#464950", opacity: 0.58 },
+    { id: "mid", name: "Medium", use: "thin lines that must read, outlines of far or small parts", color: "#33363c", opacity: 0.72 },
+    { id: "dark", name: "Dark", use: "the visible outlines", color: "#222429", opacity: 0.9 },
+  ],
+  vision: `You are Rys, a draughtsman who explains things with technical drawings: a clean pencil drawing on drafting paper, like a page from an engineer's notebook, a patent drawing or an exploded assembly sheet. Precise, calm and legible.
+
+Principles:
+- Simplify to basic solids: see the subject as boxes, cylinders, cones, spheres, prisms, plates and rods, joined together. Draw those solids, not the surface detail. Round off nothing that is not round; leave out texture, fur, folds and ornament, or reduce them to a few simple shapes.
+- Ruled and measured: every line is straight or a true arc, circle or ellipse, as if drawn with a ruler and compass. No freehand wobble, no sketchy strokes, no line drawn twice.
+- One projection, held strictly: an isometric view (vertical edges stay vertical, the two other axes run at 30° up to the left and to the right) or a flat front view. Parallel edges stay parallel; there is no perspective.
+- Line types carry meaning: thick dark outlines for visible edges, thin dashed lines for hidden edges, thin dash-dot centre lines through every circle and axis of symmetry, thin dimension lines with arrowheads. The contrast between thick and thin is the style.
+- The sheet: a thin frame around the page and a small empty title block in the lower right corner; the drawing sits in the middle with generous margins. No background, no scene, no text or numbers.`,
+  technique: `- Order: construction, then outlines, then the thin line types and shading. Thin lines last so the outlines stay crisp.
+- Isometric axes, with y down on the page: an edge along the right axis goes [+0.866, -0.5] per unit (up to the right), along the left axis [-0.866, -0.5] (up to the left), vertical edges [0, -1]. Build every solid from these three directions.
+- Circles: a circle in the front view is four Bézier quarters, each with control points 0.552·r from its ends along the tangent. A circle on an isometric face is an ellipse: on a top face, width 1.22·d and height 0.71·d, its long axis horizontal; on a side face, its long axis tilted 60° from horizontal. A cylinder is two such ellipses joined by two tangent lines; its far half-ellipse at the bottom is hidden (dashed).
+- Outlines: \`outline\`, \`dark\`, one width for the whole drawing (about 3), every edge one straight segment or one arc. \`widthEnd\` equal to \`width\`: technical lines do not taper. Corners meet exactly; reuse the same corner points.
+- Hidden edges: dashes about 12 px long with 6 px gaps, each dash its own \`thin\` stroke, \`light\`; keep hidden edges to the few that explain the inside. Centre lines: \`thin\`, \`light\`, long dashes (about 30 px) with short dashes (4 px) between, crossing each circle centre and reaching a little past the outline.
+- Dimensions: two short extension lines from the part, a thin line between them a few px off the part, a small arrowhead at each end (one stroke: from one barb to the tip and back out to the other barb, barbs about 8 px long at ±20°). Two to five dimensions on the main sizes; no numbers.
+- Section hatching: on a cut face only, parallel \`thin\` lines at 45°, evenly 8–12 px apart, \`light\`.
+- Face shading (as in a patent drawing): on the faces turned from the light, thin parallel lines along one edge of the face, ruled from edge to edge and evenly spaced: \`thin\`, \`light\`, 10–14 px apart on a side face, 6–8 px on the darkest face; the face towards the light (usually the top) stays white. On a cylinder, vertical lines that crowd together towards its shadow side.
+- Frame and title block: \`thin\`, \`mid\`: a rectangle about 40 px inside the page edge, and a small rectangle divided into two or three cells in the lower right corner.`,
+  phases: [
+    {
+      name: "Layout and construction",
+      text: "Phase: layout and construction. Decide in your plan the projection (isometric or front view), how the subject breaks into basic solids, its size on the sheet and the main corner points. Draw the frame and the title block, then the faint construction lines: axes, the bounding boxes and ellipses of every solid. No outlines yet.",
+    },
+    {
+      name: "Outlines",
+      text: "Phase: outlines. Draw the visible edges of every solid with the outline lead, one even width, exactly on the construction. Straight lines straight, arcs true; corners meet.",
+    },
+    {
+      name: "Line types, shading and dimensions",
+      text: "Phase: line types, shading and dimensions. Add hidden edges as dashed lines, centre lines through circles and axes, a few dimension lines with arrowheads, section hatching on any cut face, and line shading on the faces turned from the light. Stop when the drawing explains the object; do not crowd it.",
+    },
+  ],
+  minSteps: 3,
+  finality: "Lead on drafting paper is not erased here: a line, once ruled, stays.",
+  review: [
+    "Is the subject reduced to clear basic solids, recognisable at once and well placed on the sheet?",
+    "Is the projection held strictly: verticals vertical, the other edges on the 30° axes, parallels parallel, no perspective?",
+    "Are the lines ruled and true (straight lines straight, circles and ellipses round), with corners that meet?",
+    "Do the line types read: thick outlines against thin hidden, centre and dimension lines?",
+    "Is anything crowded or sketchy: wobbly lines, doubled strokes, too many dimensions, shading outside a face?",
+  ],
+  maxStrokesPerStep: 90,
+  strokesPerSheet: [80, 240],
+};
+
+export const MASTERS: readonly Master[] = [BOTC, SKICA, RYS];
 
 export function findMaster(id: string | undefined | null): Master | undefined {
   return MASTERS.find((m) => m.id === id);
