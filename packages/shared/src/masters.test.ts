@@ -172,3 +172,104 @@ describe("expandMasterStroke (Gearspard)", () => {
     expect(notes.join(" ")).toMatch(/dry ignored/);
   });
 });
+
+describe("expandMasterStroke (Zornik, Cottbot, Seurabot, Gougin, Mondroid)", () => {
+  const run = (id: string, raw: unknown) => {
+    const m = findMaster(id)!;
+    const notes: string[] = [];
+    return { m, strokes: expandMasterStroke(m, raw, (n) => notes.push(n)), notes };
+  };
+
+  it("Zornik paints opaque oil, and the ground tone is the ground", () => {
+    const { m, strokes, notes } = run("zornik", { brush: "flat", tone: "ground", width: 60, angle: 90, dry: true, start: [100, 100], segments: [{ end: [200, 100] }] });
+    expect(notes).toEqual([]);
+    expect(strokes[0]).toMatchObject({ medium: "oil", shape: "flat", color: m.background, angle: 90, load: 0.25 });
+  });
+
+  it("Zornik's rigger is for a few lines only", () => {
+    const m = findMaster("zornik")!;
+    const counts = new Map<string, number>();
+    const line = { brush: "rigger", tone: "black", width: 3, start: [0, 0], segments: [{ end: [40, 0] }] };
+    for (let i = 0; i < 8; i++) {
+      expect(expandMasterStroke(m, line, () => {}, counts)).toHaveLength(1);
+      countMasterStroke(m, line, counts);
+    }
+    expect(expandMasterStroke(m, line, () => {}, counts)).toEqual([]);
+  });
+
+  it("Cottbot paints transparent watercolour that can go wet-in-wet", () => {
+    const { strokes, notes } = run("cottbot", { brush: "mop", tone: "sky", width: 200, wet: true, start: [0, 100], segments: [{ end: [1000, 100] }] });
+    expect(notes).toEqual([]);
+    expect(strokes[0]).toMatchObject({ medium: "watercolor", wet: true, width: 200 });
+    expect(run("cottbot", { brush: "rigger", tone: "yellow", width: 3, start: [0, 0] }).notes[0]).toMatch(/only takes burnt/);
+  });
+
+  it("Seurabot keeps the paper glow for the eraser, and the eraser for the glow", () => {
+    const lift = run("seurabot", { brush: "lift", tone: "velvet", width: 40, start: [0, 0] });
+    expect(lift.strokes[0].color).toBe(lift.m.background);
+    expect(lift.notes[0]).toMatch(/only takes lift/);
+    const side = run("seurabot", { brush: "side", tone: "lift", width: 80, angle: 90, start: [0, 0], segments: [{ end: [100, 0] }] });
+    expect(side.strokes[0]).toMatchObject({ medium: "charcoal", color: "#2a2726" });
+  });
+
+  it("Gougin prints solid black and cuts in the paper colour", () => {
+    const block = run("gougin", { brush: "roller", tone: "paper", width: 200, start: [0, 0], segments: [{ end: [500, 0] }] });
+    expect(block.strokes[0]).toMatchObject({ medium: "digital", color: "#161412", opacity: 1 });
+    expect(block.notes[0]).toMatch(/only takes ink, red/);
+    const cut = run("gougin", { brush: "vgouge", tone: "ink", width: 6, widthEnd: 2, start: [0, 0], segments: [{ end: [100, 0] }] });
+    expect(cut.strokes[0]).toMatchObject({ medium: "ink", color: cut.m.background, opacity: 1 });
+  });
+
+  it.each(["zornik", "cottbot", "seurabot", "gougin", "mondroid"])("%s: every brush gives a stroke that survives sanitizing", (id) => {
+    const m = findMaster(id)!;
+    const notes: string[] = [];
+    for (const b of m.brushes) {
+      const tone = b.tones?.[0] ?? m.tones[0].id;
+      const raw = { brush: b.id, tone, width: (b.width[0] + b.width[1]) / 2, start: [200, 200], segments: [{ end: [400, 200] }] };
+      for (const s of expandMasterStroke(m, raw, (n) => notes.push(n))) {
+        expect(sanitizeStroke(s, { canvasWidth: 1024, canvasHeight: 1024, defaults: { medium: m.medium, paper: m.paper } }, (n) => notes.push(n))).not.toBeNull();
+      }
+    }
+    expect(notes).toEqual([]);
+  });
+});
+
+describe("expandMasterStroke (Mondroid)", () => {
+  const mondroid = findMaster("mondroid")!;
+  const run = (raw: unknown) => {
+    const notes: string[] = [];
+    return { strokes: expandMasterStroke(mondroid, raw, (n) => notes.push(n)), notes };
+  };
+
+  it("paints flat, crisp primaries", () => {
+    const { strokes, notes } = run({ brush: "plane", tone: "red", width: 300, start: [150, 150], segments: [{ end: [400, 150] }] });
+    expect(notes).toEqual([]);
+    expect(strokes[0]).toMatchObject({ medium: "digital", shape: "square", color: "#d0281e", opacity: 1 });
+    expect(run({ brush: "line", tone: "red", width: 12, start: [0, 0], segments: [{ end: [100, 0] }] }).notes[0]).toMatch(/only takes black/);
+  });
+
+  it("rules every segment straight and horizontal or vertical", () => {
+    const { strokes, notes } = run({
+      brush: "line",
+      tone: "black",
+      width: 14,
+      start: [100, 100],
+      segments: [{ c1: [150, 140], c2: [250, 60], end: [400, 130] }, { end: [420, 600] }, { end: [401, 601] }],
+    });
+    expect(strokes[0].segments).toEqual([{ end: [400, 100] }, { end: [400, 600] }, { end: [401, 600] }]);
+    expect(notes.join(" ")).toMatch(/curves straightened/);
+    expect(notes.join(" ")).toMatch(/snapped to horizontal or vertical/);
+  });
+
+  it("snaps a hair's slant without a note", () => {
+    const { strokes, notes } = run({ brush: "line", tone: "black", width: 14, start: [-20, 330], segments: [{ end: [1044, 332] }] });
+    expect(strokes[0].segments).toEqual([{ end: [1044, 330] }]);
+    expect(notes).toEqual([]);
+  });
+
+  it("leaves other masters' curves alone", () => {
+    const eh = findMaster("eh")!;
+    const seg = { c1: [150, 140], c2: [250, 60], end: [400, 130] };
+    expect(expandMasterStroke(eh, { brush: "hb", tone: "mid", width: 3, start: [100, 100], segments: [seg] }, () => {})[0].segments).toEqual([seg]);
+  });
+});

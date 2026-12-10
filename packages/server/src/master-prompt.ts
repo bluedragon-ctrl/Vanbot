@@ -103,6 +103,7 @@ ${W}×${H} pixels: x from 0 (left) to ${W} (right), y from 0 (top) to ${H} (bott
       const extras = [
         `width ${b.width[0]}–${b.width[1]} px`,
         b.angle ? "turns with `angle`" : "",
+        b.axis ? "ruled: straight segments, horizontal or vertical only" : "",
         b.dryLoad !== undefined ? "can go `dry`" : "",
         b.stamp ? "a stamp: `start` only, no path" : "",
         b.tones ? `only ${b.tones.join(", ")}` : "",
