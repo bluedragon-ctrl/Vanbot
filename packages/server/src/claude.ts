@@ -18,7 +18,7 @@ import {
 } from "@vanbot/shared";
 import type { ServerConfig } from "./config.js";
 import { buildPaintTool, PAINT_TOOL_NAME } from "./paint-tool.js";
-import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterStrokesPerStep } from "./master-prompt.js";
+import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterStrokesPerStep, masterVoice } from "./master-prompt.js";
 import {
   buildAfterDraftText,
   buildDraftText,
@@ -129,6 +129,8 @@ interface StepRecord {
   /** The text blocks of the last user message: the step's own prompt. */
   userText?: string[];
   plan?: string;
+  /** A master's remark for the person (MASTER_VOICE=remark). */
+  remark?: string;
   strokes: SanitizedStroke[];
   dropped?: number;
   truncated?: number;
@@ -233,7 +235,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
   let total = Math.max(0, args.totalStrokesSoFar - stepTurns.reduce((a, t) => a + t.strokes, 0));
   const text = (k: number, afterOwnCall: boolean, cutOff?: boolean, warnings?: string[], afterDraft?: boolean) =>
     master
-      ? buildMasterStepText(master, { subject: args.instruction, step: k, totalStrokesSoFar: total, planField: c.PLAN_FIELD, afterOwnCall, cutOff, warnings })
+      ? buildMasterStepText(master, { subject: args.instruction, step: k, totalStrokesSoFar: total, planField: c.PLAN_FIELD, voice: c.MASTER_VOICE, afterOwnCall, cutOff, warnings })
       : buildInstructionText({
       instruction: args.instruction,
       step: k,
@@ -269,7 +271,7 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
   let k = firstStep;
   turns.forEach((turn, i) => {
     const id = paintCallId(turn.assistant);
-    messages.push({ role: "assistant", content: turn.assistant as unknown as Anthropic.ContentBlockParam[] });
+    messages.push({ role: "assistant", content: withoutRemark(turn.assistant) as unknown as Anthropic.ContentBlockParam[] });
     let content: Anthropic.ToolResultBlockParam["content"];
     if (turn.draft) {
       // The draft painted nothing on the real canvas: show the scratch canvas, then ask for step 1.
@@ -290,6 +292,19 @@ export function buildMessages(args: PaintArgs, c: ServerConfig, master?: Master)
   return messages;
 }
 
+/**
+ * The assistant turn without the `remark` of its paint call: a master's remark
+ * (MASTER_VOICE=remark) is for the person only, so Claude never reads it back.
+ */
+export function withoutRemark(content: Record<string, unknown>[]): Record<string, unknown>[] {
+  return content.map((block) => {
+    const input = block.input as Record<string, unknown> | undefined;
+    if (block.type !== "tool_use" || !input || typeof input !== "object" || !("remark" in input)) return block;
+    const { remark: _remark, ...rest } = input;
+    return { ...block, input: rest };
+  });
+}
+
 export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c)) {
   const client = new Anthropic({ apiKey: c.ANTHROPIC_API_KEY || undefined });
   const policy = modelPolicy(c.MODEL, c.THINKING_BUDGET, c.MAX_OUTPUT_TOKENS, c.EFFORT);
@@ -300,12 +315,12 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
   const masterSetups = new Map<string, { tool: Anthropic.Tool; system: string }>();
   const masterSetup = (m: Master) => {
     let setup = masterSetups.get(m.id);
-    if (!setup) masterSetups.set(m.id, (setup = { tool: buildMasterPaintTool(c, m), system: buildMasterSystemPrompt(c, m, { toolForced: policy.forceTool }) }));
+    if (!setup) masterSetups.set(m.id, (setup = { tool: buildMasterPaintTool(c, m, c.MASTER_VOICE), system: buildMasterSystemPrompt(c, m, { toolForced: policy.forceTool, voice: c.MASTER_VOICE }) }));
     return setup;
   };
 
   console.log(
-    `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} effort=${policy.effort ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD} steps=${minSteps(c)}..${c.MAX_STEPS_PER_INSTRUCTION}${c.STEP_PHASES ? " phases" : ""}`,
+    `[vanbot] model=${c.MODEL} thinking=${policy.thinking?.type ?? "default"} effort=${policy.effort ?? "default"} tool_choice=${policy.forceTool ? "forced" : "auto"} plan=${c.PLAN_FIELD}${c.MASTER_VOICE !== "off" ? ` master_voice=${c.MASTER_VOICE}` : ""} steps=${minSteps(c)}..${c.MAX_STEPS_PER_INSTRUCTION}${c.STEP_PHASES ? " phases" : ""}`,
   );
 
   /**
@@ -413,6 +428,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
           maxOutputTokens: c.MAX_OUTPUT_TOKENS,
           gridOverlay: c.GRID_OVERLAY,
           planField: c.PLAN_FIELD,
+          ...(master ? { masterVoice: masterVoice(c.MASTER_VOICE, master, c.PLAN_FIELD) } : {}),
           stepPhases: c.STEP_PHASES,
           draftStep: c.DRAFT_STEP,
           draftMaxStrokes: c.DRAFT_MAX_STROKES,
@@ -476,6 +492,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
     const scanner = new JsonObjectScanner("strokes");
     let toolIndex = -1;
     let planSent = false;
+    let remarkSent = false;
     let message: Anthropic.Message | undefined;
     try {
       for await (const event of stream) {
@@ -489,6 +506,10 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
                 planSent = true;
                 rec.plan = ev.value.trim();
                 yield { type: "plan", plan: ev.value.trim() };
+              } else if (ev.key === "remark" && master && typeof ev.value === "string" && ev.value.trim()) {
+                remarkSent = true;
+                rec.remark = ev.value.trim();
+                yield { type: "remark", remark: ev.value.trim() };
               }
             } else if (ev.type === "invalidItem") {
               dropped++;
@@ -545,7 +566,7 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
       return { done: true, usage, strokes: 0 };
     }
 
-    const input = (toolUse.input ?? {}) as { plan?: unknown; medium?: unknown; strokes?: unknown; done?: unknown };
+    const input = (toolUse.input ?? {}) as { plan?: unknown; remark?: unknown; medium?: unknown; strokes?: unknown; done?: unknown };
     const plan = typeof input.plan === "string" ? input.plan.trim() : "";
     if (plan) console.log(`${tag} plan: ${plan}`);
     if (plan) rec.plan = plan;
@@ -560,6 +581,13 @@ export function createPainter(c: ServerConfig, runLog: RunLog = createRunLog(c))
           yield { type: "stroke", stroke };
         }
       }
+    }
+
+    const remark = master && typeof input.remark === "string" ? input.remark.trim() : "";
+    if (remark) {
+      console.log(`${tag} remark: ${remark}`);
+      rec.remark = remark;
+      if (!remarkSent) yield { type: "remark", remark };
     }
 
     let done = input.done !== false; // missing/invalid done counts as finished
@@ -598,7 +626,7 @@ export async function collectPaint(run: AsyncGenerator<PaintStreamItem, PaintRes
     const r = await run.next();
     if (r.done) return { ...r.value, strokes, plan };
     if (r.value.type === "stroke") strokes.push(r.value.stroke);
-    else plan = r.value.plan;
+    else if (r.value.type === "plan") plan = r.value.plan;
   }
 }
 

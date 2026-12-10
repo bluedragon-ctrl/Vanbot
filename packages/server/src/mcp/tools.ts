@@ -20,6 +20,12 @@ You are painting for the person in this chat through the VanBot tools. The guide
 - The person watches the canvas live in their browser.`;
 
 /** Read before a master's guide. */
+/**
+ * MASTER_VOICE through MCP: the review and full levels apply; a remark does
+ * not, because the client keeps the call in its own context (nothing to strip).
+ */
+const mcpVoice = (c: ServerConfig) => (c.MASTER_VOICE === "remark" ? "off" : c.MASTER_VOICE);
+
 const MASTER_ADAPTER_NOTE = (m: Master) => `# Working through the VanBot tools
 
 You are painting for the person in this chat through the VanBot tools, as the master ${m.name}. The guide below was written for VanBot's own app, where you only ever call \`paint\`; here it applies as follows:
@@ -198,7 +204,7 @@ export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: s
       if (master) {
         studio.newPicture(master);
         guideGiven = true;
-        const guide = [MASTER_ADAPTER_NOTE(master), buildMasterSystemPrompt(c, master, { toolForced: false })].join("\n\n");
+        const guide = [MASTER_ADAPTER_NOTE(master), buildMasterSystemPrompt(c, master, { toolForced: false, voice: mcpVoice(c) })].join("\n\n");
         return {
           content: [
             text(
@@ -237,7 +243,7 @@ export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: s
         return {
           content: [
             image(studio.png(c.GRID_OVERLAY)),
-            text(buildMasterStepText(master, { subject: instruction, step: 1, totalStrokesSoFar: 0, planField: c.PLAN_FIELD })),
+            text(buildMasterStepText(master, { subject: instruction, step: 1, totalStrokesSoFar: 0, planField: c.PLAN_FIELD, voice: mcpVoice(c) })),
           ],
         };
       }
@@ -302,7 +308,7 @@ export function createMcpServer(config: ServerConfig, studio: Studio, liveUrl: s
           image(studio.png(c.GRID_OVERLAY)),
           text(
             master
-              ? buildMasterStepText(master, { subject: studio.instruction, step: step + 1, totalStrokesSoFar: studio.instructionStrokes, planField: c.PLAN_FIELD, afterOwnCall: true, warnings })
+              ? buildMasterStepText(master, { subject: studio.instruction, step: step + 1, totalStrokesSoFar: studio.instructionStrokes, planField: c.PLAN_FIELD, voice: mcpVoice(c), afterOwnCall: true, warnings })
               : buildInstructionText({
               instruction: studio.instruction,
               step: step + 1,

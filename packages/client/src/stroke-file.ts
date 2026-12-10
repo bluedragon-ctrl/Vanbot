@@ -11,6 +11,8 @@ export interface InstructionRecord {
   steps: SanitizedStroke[][];
   /** The painter's plan (and, after step 1, review) for each step that wrote one. */
   plans?: StepPlan[];
+  /** A master's remark in its own voice for each step that wrote one (MASTER_VOICE=remark). */
+  remarks?: StepPlan[];
   /** Id of the run that painted it, in the server's run log (RUN_LOG). */
   runId?: string;
 }
@@ -40,6 +42,7 @@ export interface ParsedStrokeFile {
     strokes: unknown[];
     steps: unknown[][];
     plans?: StepPlan[];
+    remarks?: StepPlan[];
   }[];
   background?: string;
 }
@@ -65,6 +68,7 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
             steps?: unknown;
             strokes?: unknown;
             plans?: unknown;
+            remarks?: unknown;
           };
           const rawSteps = Array.isArray(r.steps) ? r.steps.filter((s): s is unknown[] => Array.isArray(s)) : [];
           const strokes = Array.isArray(r.strokes) ? r.strokes : rawSteps.flat();
@@ -76,6 +80,7 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
             strokes,
             steps: Array.isArray(r.strokes) ? [r.strokes] : rawSteps,
             plans: parsePlans(r.plans),
+            remarks: parsePlans(r.remarks),
           };
         }),
       };
@@ -85,7 +90,7 @@ export function parseStrokeFile(json: unknown): ParsedStrokeFile {
   throw new Error("Unrecognized stroke file: expected an array of strokes or a VanBot stroke log");
 }
 
-/** Plans from a saved log; anything malformed is skipped. */
+/** Plans (or remarks) from a saved log; anything malformed is skipped. */
 function parsePlans(raw: unknown): StepPlan[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const plans = raw.flatMap((p) => {

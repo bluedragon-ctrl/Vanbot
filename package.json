@@ -15,10 +15,10 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "concurrently -k -n server,client -c blue,green \"npm run dev -w @vanbot/server\" \"npm run dev -w @vanbot/client\"",
-    "build": "npm run build -w @vanbot/paint && npm run build -w @vanbot/shared && npm run build -w @vanbot/client && npm run build -w @vanbot/server",
+    "dev": "concurrently -k -n server,client -c blue,green \"npm run dev -w @vanbot/server\" \"npm run dev -w @vanbot/client -w @vanbot/server\"",
+    "build": "npm run build -w @vanbot/paint && npm run build -w @vanbot/shared && npm run build -w @vanbot/client -w @vanbot/server && npm run build -w @vanbot/server",
     "start": "npm start -w @vanbot/server",
-    "test": "npm test -w @vanbot/paint -w @vanbot/shared -w @vanbot/client",
+    "test": "npm test -w @vanbot/paint -w @vanbot/shared -w @vanbot/client -w @vanbot/server",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "render": "tsx --conditions=source tools/render-strokes.ts",
     "dump-prompts": "tsx --conditions=source tools/dump-prompts.ts",

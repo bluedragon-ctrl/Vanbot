@@ -10,6 +10,15 @@ import { formatStrokeWarnings } from "./prompt.js";
  * principles and its steps, so nothing in the prompt pulls another way.
  */
 
+export type VoiceLevel = ServerConfig["MASTER_VOICE"];
+
+/** The voice level in effect for this master: off when it has no voice, or when the plan field is off (review, full). */
+export function masterVoice(level: VoiceLevel, m: Master, planField: boolean): VoiceLevel {
+  if (!m.voice || level === "off") return "off";
+  if ((level === "review" || level === "full") && !planField) return "off";
+  return level;
+}
+
 /** Strokes per `paint` call for this master. */
 export const masterStrokesPerStep = (c: ServerConfig, m: Master) => Math.min(m.maxStrokesPerStep, c.MAX_STROKES_PER_STEP);
 
@@ -45,7 +54,8 @@ export function masterStrokeSchema(m: Master) {
   return { type: "object", properties, required: ["brush", "tone", "width", "start"] };
 }
 
-export function buildMasterPaintTool(c: ServerConfig, m: Master): Anthropic.Tool {
+export function buildMasterPaintTool(c: ServerConfig, m: Master, level: VoiceLevel = "off"): Anthropic.Tool {
+  const voice = masterVoice(level, m, c.PLAN_FIELD);
   const properties: Record<string, unknown> = {};
   if (c.PLAN_FIELD) {
     properties.plan = {
@@ -54,6 +64,10 @@ export function buildMasterPaintTool(c: ServerConfig, m: Master): Anthropic.Tool
     };
   }
   properties.strokes = { type: "array", description: `Strokes, painted in order (max ${masterStrokesPerStep(c, m)}).`, items: masterStrokeSchema(m) };
+  if (voice === "remark") {
+    // After the strokes, so it cannot steer them; never sent back to Claude.
+    properties.remark = { type: "string", description: "After the strokes: one or two short sentences in your own voice for the person watching. See \"Your remark\"." };
+  }
   properties.done = { type: "boolean", description: "true when the sheet is finished." };
   return {
     name: PAINT_TOOL_NAME,
@@ -64,7 +78,8 @@ export function buildMasterPaintTool(c: ServerConfig, m: Master): Anthropic.Tool
 }
 
 /** The whole system prompt for a master. Depends only on config and master, so it is cached. */
-export function buildMasterSystemPrompt(c: ServerConfig, m: Master, opts: { toolForced: boolean }): string {
+export function buildMasterSystemPrompt(c: ServerConfig, m: Master, opts: { toolForced: boolean; voice?: VoiceLevel }): string {
+  const voice = masterVoice(opts.voice ?? "off", m, c.PLAN_FIELD);
   const W = c.CANVAS_WIDTH;
   const H = c.CANVAS_HEIGHT;
   const steps = masterSteps(m);
@@ -138,7 +153,36 @@ ${m.phases.map((p, i) => `${i + 1}. ${p.name}.`).join("\n")}
 - Each step's text names its phase and what to review.${c.PLAN_FIELD ? "\n- Fill the `plan` field first, briefly: in step 1 the whole sheet (where the subject sits and moves, what stays empty, the tones) and what this step paints, with rough coordinates; later the review, then what this step adds." : ""}
 - Set \`done: true\` in the last step. Done counts from step ${Math.min(m.minSteps, steps)} on.`);
 
+  const voiceSection = buildVoiceSection(m, voice, c.PLAN_FIELD);
+  if (voiceSection) sections.push(voiceSection);
+
   return sections.join("\n\n");
+}
+
+/** The "# Your voice" or "# Your remark" section (MASTER_VOICE), or "" when off. */
+export function buildVoiceSection(m: Master, voice: VoiceLevel, planField = true): string {
+  const v = m.voice;
+  if (!v || voice === "off") return "";
+  const terms = `Your voice: ${v.register}. You think in your own terms: ${v.terms.join(", ")}.`;
+  if (voice === "remark") {
+    return `# Your remark
+
+After the strokes, write \`remark\`: one or two short sentences for the person watching, in your own voice, about the sheet as it is now. Only the person reads it, and you will not see it again${planField ? ", so keep all your working thoughts in \`plan\`" : ""}.
+
+${terms}`;
+  }
+  const scope =
+    voice === "review"
+      ? `Write the review in your plan in this voice. Write "Now:" plainly: which brushes and tones, what goes where, with rough coordinates.`
+      : `Write your whole plan in this voice: the outline in step 1, the review and what each step adds. Keep the rough coordinates and the brushes and tones the plan needs.`;
+  return `# Your voice
+
+${terms}
+
+${scope} The voice is how you judge, not decoration: every judgement still names the form or the place it is about and what is wrong with it, worst first, and is no longer than plain notes would be.
+
+For example:
+${v.example}`;
 }
 
 /**
@@ -152,6 +196,7 @@ export function buildMasterStepText(
     step: number;
     totalStrokesSoFar: number;
     planField?: boolean;
+    voice?: VoiceLevel;
     afterOwnCall?: boolean;
     cutOff?: boolean;
     warnings?: string[];
@@ -160,6 +205,7 @@ export function buildMasterStepText(
   const steps = masterSteps(m);
   const step = Math.min(Math.max(1, args.step), steps);
   const phase = m.phases[step - 1];
+  const voice = masterVoice(args.voice ?? "off", m, !!args.planField);
   const lines: string[] = [];
   if (step === 1) {
     lines.push(`Subject: ${args.subject}`, "", `Step 1 of ${steps}. The image above is the empty sheet.`, phase.text);
@@ -176,11 +222,14 @@ export function buildMasterStepText(
     lines.push(phase.text, "", "Look at the sheet as a master would before you lift the brush:", ...m.review.map((r) => `- ${r}`));
     lines.push(
       args.planField
-        ? 'Write it in the `plan` field: "Review: ..." then "Now: ..." (what this step adds). Then paint.'
+        ? `Write it in the \`plan\` field: "Review: ..." then "Now: ..." (what this step adds)${
+            voice === "review" ? ", the review in your own voice and Now plainly" : voice === "full" ? ", both in your own voice" : ""
+          }. Then paint.`
         : "Decide what this step adds before you list the strokes.",
     );
     lines.push("Strokes on the sheet stay: add only what the sheet needs.");
   }
+  if (voice === "remark") lines.push("After the strokes, your `remark` for the person.");
   if (step >= steps) lines.push("This is the last step: finish the sheet and set done: true.");
   else if (step < m.minSteps) lines.push("Set done: false: the next step continues the sheet.");
   return lines.join("\n");

@@ -53,6 +53,14 @@ const EnvSchema = z.object({
     .pipe(z.enum(["", "low", "medium", "high", "xhigh", "max"]))
     .transform((v) => (v === "" ? undefined : v)),
   PLAN_FIELD: bool.default(true),
+  /**
+   * Experimental: masters speak in their own voice. "remark" = a short remark
+   * for the person after the strokes, never sent back to Claude (the plan is
+   * unchanged); "review" = the review in the plan in the master's voice, "Now"
+   * plain; "full" = the whole plan in the master's voice. The last two change
+   * the reasoning itself.
+   */
+  MASTER_VOICE: z.string().trim().toLowerCase().default("off").transform((v) => v || "off").pipe(z.enum(["off", "remark", "review", "full"])),
   /** Experimental: "compact" = short stroke keys and the path as one point list (fewer output tokens). */
   STROKE_FORMAT: z.string().trim().toLowerCase().default("full").transform((v) => v || "full").pipe(z.enum(["full", "compact"])),
   /** Experimental: give each step a phase (sketch, big picture, details, detail fixes). */
