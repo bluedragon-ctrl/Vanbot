@@ -22,6 +22,13 @@ export function masterVoice(level: VoiceLevel, m: Master, planField: boolean): V
 /** Strokes per `paint` call for this master. */
 export const masterStrokesPerStep = (c: ServerConfig, m: Master) => Math.min(m.maxStrokesPerStep, c.MAX_STROKES_PER_STEP);
 
+/** How a stroke that went wrong is answered, for masters without their own `correction`. */
+export const DEFAULT_CORRECTION = "if a stroke went wrong, answer it with the strokes that follow (balance it, make it part of the rhythm), never by painting over it";
+
+/** How every review in the plan is written, whatever the voice. */
+export const REVIEW_RULES =
+  "The review names what is wrong, not what is right: each judgement names the form or the place (with rough coordinates) and what is wrong with it, worst first. The worst three or four flaws only, at most 60 words, short sentences, no scene-setting or summary.";
+
 const point = (description: string) => ({ type: "array", description, items: { type: "number" }, minItems: 2, maxItems: 2 });
 
 /** Ids of the master's brushes that turn with `angle`, or that can go `dry`. */
@@ -32,10 +39,10 @@ const list = (ids: string[]) => ids.map((id) => `\`${id}\``).join(", ");
 /** The master stroke's JSON schema (brush and tone by name); `angle`, `dry` and `wet` only where the master has them. */
 export function masterStrokeSchema(m: Master) {
   const properties: Record<string, unknown> = {
-    brush: { type: "string", enum: m.brushes.map((b) => b.id), description: "Which brush; see the guide." },
-    tone: { type: "string", enum: m.tones.map((t) => t.id), description: "Which tone or colour; see the guide." },
+    brush: { type: "string", enum: m.brushes.map((b) => b.id), description: "Which brush; see Brushes and tones." },
+    tone: { type: "string", enum: m.tones.map((t) => t.id), description: "Which tone or colour; see Brushes and tones." },
     width: { type: "number", description: "Brush size in px, within the brush's range." },
-    widthEnd: { type: "number", description: "Width at the end of the stroke (taper: pressed start, lifted end)." },
+    widthEnd: { type: "number", description: "Width at the end of the stroke; the width changes linearly from `width`. Omit for an even line." },
     start: point("[x, y] where the brush touches down"),
     segments: {
       type: "array",
@@ -134,7 +141,7 @@ ${tones}`);
 
 - \`brush\`, \`tone\`: by id, from the lists above (required).
 - \`width\`: px, within the brush's range (required).
-- \`widthEnd\`: optional; the width changes linearly from \`width\` to \`widthEnd\` (pressed start, lifted end).
+- \`widthEnd\`: optional; the width changes linearly from \`width\` to \`widthEnd\` (for a taper: pressed start, lifted end). Omit it for an even line.
 - \`start\`: [x, y] where the brush touches down (required).
 - \`segments\`: the path, cubic Bézier segments, each from the previous point to \`end\`: { "c1": [x, y], "c2": [x, y], "end": [x, y] }. Omit c1 and c2 for a straight line. Omit \`segments\` for a single press at \`start\` (a dot${m.brushes.some((b) => b.stamp) ? " or a stamp" : ""}).${extraFields}
 
@@ -150,8 +157,8 @@ A sheet takes ${steps} steps, one \`paint\` call each, at most ${perStep} stroke
 
 ${m.phases.map((p, i) => `${i + 1}. ${p.name}.`).join("\n")}
 
-- A stroke is final. ${m.finality} Before each step, look at the sheet and decide what it still needs; if a stroke went wrong, answer it with the strokes that follow (balance it, make it part of the rhythm), never by painting over it.
-- Each step's text names its phase and what to review.${c.PLAN_FIELD ? "\n- Fill the `plan` field first, briefly: in step 1 the whole sheet (where the subject sits and moves, what stays empty, the tones) and what this step paints, with rough coordinates; later the review, then what this step adds." : ""}
+- A stroke is final. ${m.finality} Before each step, look at the sheet and decide what it still needs; ${m.correction ?? DEFAULT_CORRECTION}.
+- Each step's text names its phase and what to review.${c.PLAN_FIELD ? "\n- Fill the `plan` field first, briefly: in step 1 the whole sheet (where the subject sits and moves, what stays empty, the tones) and what this step paints, with rough coordinates; later the review, then what this step adds.\n- " + REVIEW_RULES : ""}
 - Set \`done: true\` in the last step. Done counts from step ${Math.min(m.minSteps, steps)} on.`);
 
   const voiceSection = buildVoiceSection(m, voice, c.PLAN_FIELD);
@@ -180,7 +187,7 @@ Your voice: ${v.remark ?? v.register}. You think in your own terms: ${v.terms.jo
 
 ${terms}
 
-${scope} The voice is how you judge, not decoration: every judgement names the form or the place it is about and what is wrong with it, worst first. Keep it as short as plain notes: the review at most 60 words, short sentences, the worst three or four flaws only, no scene-setting or summary.${voice === "full" ? " The outline in step 1 stays as short as a plain one." : ""}
+${scope} The voice is how you judge, not decoration: the review keeps the rules under Steps (the place and the flaw, worst first, the review at most 60 words) and is as short as plain notes.${voice === "full" ? " The outline in step 1 stays as short as a plain one." : ""}
 
 For example:
 ${v.example}`;
@@ -220,7 +227,10 @@ export function buildMasterStepText(
     if (args.cutOff) lines.push("Your call above was cut off at the output token limit: its last strokes are missing. Write fewer strokes per call.");
     const notes = formatStrokeWarnings(args.warnings);
     if (notes) lines.push(notes);
-    lines.push(phase.text, "", "Look at the sheet as a master would before you lift the brush:", ...m.review.map((r) => `- ${r}`));
+    const questions = [...m.review];
+    if (args.planField) questions.push("Does the sheet still follow your plan from step 1? Where it has drifted, build on the sheet as it is and adjust the plan.");
+    if (step >= steps) questions.push("What one thing is still missing, and is anything already too much?");
+    lines.push(phase.text, "", "Look at the sheet as a master would before you lift the brush:", ...questions.map((r) => `- ${r}`), "Answer only the questions where something is wrong.");
     lines.push(
       args.planField
         ? `Write it in the \`plan\` field: "Review: ..." then "Now: ..." (what this step adds)${

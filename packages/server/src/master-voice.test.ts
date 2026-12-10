@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findMaster, MASTERS } from "@vanbot/shared";
 import { buildMessages, withoutRemark } from "./claude.js";
 import { config, type ServerConfig } from "./config.js";
-import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, masterVoice } from "./master-prompt.js";
+import { buildMasterPaintTool, buildMasterStepText, buildMasterSystemPrompt, DEFAULT_CORRECTION, masterVoice, REVIEW_RULES } from "./master-prompt.js";
 
 const botc = findMaster("botc")!;
 const cfg = (over: Partial<ServerConfig> = {}): ServerConfig => ({ ...config, PLAN_FIELD: true, MASTER_VOICE: "off", ...over });
@@ -69,6 +69,42 @@ describe("MASTER_VOICE", () => {
     expect(masterVoice("review", botc, false)).toBe("off");
     expect(masterVoice("full", botc, false)).toBe("off");
     expect(masterVoice("remark", botc, false)).toBe("remark");
+  });
+});
+
+describe("master prompt", () => {
+  it("each master answers a wrong stroke its own way, and none that paints over is told not to", () => {
+    for (const m of MASTERS) {
+      const system = buildMasterSystemPrompt(cfg(), m, { toolForced: true });
+      expect(system).toContain(`${m.correction ?? DEFAULT_CORRECTION}.`);
+    }
+    for (const id of ["zornik", "seurabot", "gougin", "mondroid"]) {
+      expect(buildMasterSystemPrompt(cfg(), findMaster(id)!, { toolForced: true })).not.toContain("never by painting over it");
+    }
+  });
+
+  it("the review rules hold with the plan field, whatever the voice", () => {
+    for (const voice of ["off", "remark", "review", "full"] as const) {
+      expect(buildMasterSystemPrompt(cfg({ MASTER_VOICE: voice }), botc, { toolForced: true, voice })).toContain(REVIEW_RULES);
+    }
+    expect(buildMasterSystemPrompt(cfg({ PLAN_FIELD: false }), botc, { toolForced: true })).not.toContain(REVIEW_RULES);
+  });
+
+  it("later steps check the plan and answer only what is wrong; the last step asks what is missing", () => {
+    const s2 = step2("off");
+    expect(s2).toContain("Does the sheet still follow your plan from step 1?");
+    expect(s2).toContain("Answer only the questions where something is wrong.");
+    expect(s2).not.toContain("What one thing is still missing");
+    const last = buildMasterStepText(botc, { subject: "plum", step: 3, totalStrokesSoFar: 30, planField: true, afterOwnCall: true });
+    expect(last).toContain("What one thing is still missing");
+    const noPlan = buildMasterStepText(botc, { subject: "plum", step: 2, totalStrokesSoFar: 10, planField: false, afterOwnCall: true });
+    expect(noPlan).not.toContain("your plan from step 1");
+  });
+
+  it("the stroke schema does not push a taper", () => {
+    const schema = buildMasterPaintTool(cfg(), findMaster("gearspard")!).input_schema as { properties: { strokes: { items: { properties: Record<string, { description: string }> } } } };
+    expect(schema.properties.strokes.items.properties.widthEnd.description).toContain("Omit for an even line");
+    expect(JSON.stringify(schema)).not.toContain("see the guide");
   });
 });
 

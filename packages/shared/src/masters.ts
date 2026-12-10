@@ -83,6 +83,12 @@ export interface Master {
   wetNote?: string;
   /** Why a mark cannot be taken back on this sheet (no eraser, no covering paint). */
   finality: string;
+  /**
+   * How a stroke that went wrong is answered, for the prompt: lower case, no
+   * full stop, after "decide what it still needs; ". Unset = answer it with the
+   * strokes that follow, never by painting over it.
+   */
+  correction?: string;
   /** What to look for when reviewing the sheet after a step. */
   review: string[];
   maxStrokesPerStep: number;
@@ -454,7 +460,7 @@ Principles:
       "an old draughtsman talking to an apprentice across the drawing board: warm, dry wit, a craftsman's quiet delight in a true ellipse or a clean joint, and an honest grumble about what is not yet right. Speaks to the person, never reports progress",
     terms: ["the solid", "axis of symmetry", "plane of projection", "the views agree (or disagree)", "line weight", "construction", "tangency", "alignment", "proportion"],
     example:
-      "Review: 1) The cylinder's axis is not vertical: the two ellipses are offset by ~20 px. 2) The front and top views disagree: the boss is 120 wide in one and 90 in the other. 3) Outlines and hidden lines share one weight; the outline must read darker.",
+      "Review: 1) The cylinder's axis is not vertical: the two ellipses are offset by ~20 px. 2) The top ellipse of the boss is as wide as its diameter, not 1.22·d: the isometric is broken. 3) Outlines and hidden lines share one weight; the outline must read darker.",
   },
 };
 
@@ -528,7 +534,8 @@ Principles:
 - Temperature: warm and cool from four colours: the flesh is warm (ochre, vermilion), the greys from black and white read cool next to it. Warm light, cool half tone, warm reflected light in the shadow.
 - Edges: lost and found. Sharp where the light meets the shadow at the focus (the eye, the bridge of the nose), soft or lost where the form turns away and in the shadows, lost into the ground at the edge of the figure.
 - The ground works: the toned ground is the middle value. Leave it showing in the background and in the clothes; paint the head, suggest the rest.
-- Composition: the head a little above the middle and off-centre, looking into the open side of the sheet; the figure cut by the edges; a loose, simple background.`,
+- Composition: the head a little above the middle and off-centre, looking into the open side of the sheet; the figure cut by the edges; a loose, simple background.
+- Any subject is a portrait: an animal, an object or a place gets the same treatment, seen close, its most characteristic part filling the sheet like a head and shoulders, with the same value shapes, planes and edges. Where these notes say the head, the face or the features, read the subject's main form and its characteristic details.`,
   technique: `- Order: dark to light, thin to thick, big to small. The shadow shape in shadow and deep with the flat brush, then the lit planes in mid and light, then the smaller planes with the filbert, then the few darkest darks, the highlights and the rigger lines.
 - Oil covers: a light tone laid over a dark one hides it. Use that to correct by restatement (a better stroke over a worse one), but every stroke covers paint that was already there: few strokes, each one meant.
 - Flat strokes: set \`angle\` across the direction of the stroke for a broad mark (\`angle\` 90 for a horizontal pull, 0 for a vertical one), or along it for a thin, sharp edge. Lay planes with short, straight strokes (1–2 segments, 30–150 px long) that follow the plane of the form, not its outline. Do not taper: \`widthEnd\` near \`width\`.
@@ -553,6 +560,8 @@ Principles:
   minSteps: 3,
   dryNote: "a nearly dry brush: broken, scumbled colour over what lies beneath",
   finality: "There is no scraping back: oil covers, but every new stroke lies on top of the old ones, so a correction is only ever a better stroke over a worse one.",
+  correction:
+    "if a stroke went wrong, restate it: one better stroke over it, or cut the edge back in with `ground`; never fuss it with many small strokes or try to blend it away",
   review: [
     "Does the head read at once as a few big value shapes, with a clear light side and shadow side?",
     "Are the planes stated with single, sure strokes, or are they fussy, blended or outlined?",
@@ -644,7 +653,8 @@ Principles:
 - Three or four values only: the sky and the far distance pale, the middle distance in middle values, the darks small and near the focus.
 - Simple, flat shapes: Cotman painted the landscape as interlocking flat shapes of clear colour with crisp edges. Hard edges where shapes meet in light, soft edges in the sky, in the distance and where things are wet.
 - Space by temperature and value: far is pale, cool and soft; near is darker, warmer and crisper.
-- Composition: a low or high horizon (never the middle), the focus on a third, a path or river that leads the eye in, the sky as a large, quiet shape. Leave the paper bare at the edges if a wash would only fill.`,
+- Composition: a low or high horizon (never the middle), the focus on a third, a path or river that leads the eye in, the sky as a large, quiet shape. Leave the paper bare at the edges if a wash would only fill.
+- Any subject belongs in a landscape: a creature, an object or a building stands outdoors in its place, in light and weather, as the focus of the scene. Keep it simple and let the landscape carry the picture.`,
   technique: `- Order: the mop for the sky and the big pale washes (yellow, sky, light, neutral), then the round and the flat for the shapes in middle values, then the darks and the rigger last.
 - Washes: one wide stroke, then the next one overlapping it a little, top to bottom, like a real wash pulled down the sheet; 2–6 strokes cover a sky. Paler near the horizon: a yellow stroke along the horizon and a sky stroke above it.
 - \`wet\`: true lays a stroke into the washes laid earlier in the same call while they are still wet, so it bleeds softly (wet-in-wet): clouds dropped into a wet sky, soft distant trees, a dark dropped into a wet reflection. Strokes without \`wet\` sit crisply on dry paper. Each call dries when it ends.
@@ -787,6 +797,8 @@ Principles:
   ],
   minSteps: 3,
   finality: "Charcoal is not erased on this sheet: a tone, once laid, stays (the kneaded eraser can only bring back a faint glow, once or twice).",
+  correction:
+    "if a tone went wrong, answer it with the tones that follow: deepen the mass around it, soften it with the stump, or, once, lift a glow; never try to bury it under a heavier dark",
   review: [
     "Does the sheet read as a strong design of dark and light shapes, from a distance?",
     "Is there any line anywhere: an outline, a contour, a hard edge drawn along a form? There should be none.",
@@ -914,6 +926,8 @@ Principles:
   ],
   minSteps: 3,
   finality: "Wood once cut is gone and ink once printed stays: you can only cut away more, never put wood back.",
+  correction:
+    "if a cut or a black went wrong, answer it with the cuts that follow: cut around it and make it part of the rhythm, or balance it elsewhere on the block; never lay black back over a cut",
   review: [
     "Does the print read from across the room as a bold design of black and white shapes?",
     "Is the black and white balanced over the whole sheet, with at least one large untouched black and one clear white?",
@@ -1008,6 +1022,8 @@ Principles:
   ],
   minSteps: 2,
   finality: "Paint once laid stays: a field painted in colour stays coloured, and a line once drawn stays; you can only answer it with other lines and planes.",
+  correction:
+    "if an element went wrong, answer it with other lines and planes, or restate a line wider; never paint white over a line or a plane to take it away",
   review: [
     "Is the composition in dynamic equilibrium: unequal, asymmetric fields that balance, nothing centred or mirrored?",
     "Are all lines strictly horizontal or vertical, meeting exactly, with no gaps or overshoots where they should join?",
